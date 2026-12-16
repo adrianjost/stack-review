@@ -2595,6 +2595,12 @@ async function poll() {
       $('#connection').title = 'Connected to the local review server: this page updates live'
       $('#offline-alert').hidden = true
       if (next.version === state.version) continue
+      // the stack refreshes every 30s: a refresh that found nothing new must not re-render under the reader's cursor
+      const same = s => JSON.stringify({ ...s, version: 0, at: 0, refreshing: 0, rows: s.rows ?? [] })
+      if (state.version >= 0 && same(next) === same(state)) {
+        state.version = next.version
+        continue
+      }
       const restarted = next.version < state.version
       const threadsWere = JSON.stringify(selectedRow()?.pr?.threads)
       state = { ...next, rows: next.rows ?? [] }
