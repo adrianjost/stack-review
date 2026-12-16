@@ -1,0 +1,2996 @@
+import hljs from 'highlight.js/lib/common'
+import { diffLines, diffWordsWithSpace } from 'diff'
+import DOMPurify from 'dompurify'
+
+const query = new URLSearchParams(location.search)
+const token = query.get('t') ?? ''
+const repo = query.get('repo') ?? ''
+const prNumber = query.get('pr') ?? ''
+// per-branch keys (they contain ':') belong to one repository; layout preferences are global
+const scoped = key => (key.includes(':') ? `${repo}|${key}` : key)
+const $ = selector => document.querySelector(selector)
+const esc = text =>
+  String(text ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch])
+
+const ICONS = {
+  chevron: '<svg class="chevron" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z"/></svg>',
+  unfold: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="m8.177.677 2.896 2.896a.25.25 0 0 1-.177.427H8.75v1.25a.75.75 0 0 1-1.5 0V4H5.104a.25.25 0 0 1-.177-.427L7.823.677a.25.25 0 0 1 .354 0ZM7.25 10.75a.75.75 0 0 1 1.5 0V12h2.146a.25.25 0 0 1 .177.427l-2.896 2.896a.25.25 0 0 1-.354 0l-2.896-2.896A.25.25 0 0 1 5.104 12H7.25v-1.25Zm-5-2a.75.75 0 0 0 0-1.5h-.5a.75.75 0 0 0 0 1.5h.5ZM6 8a.75.75 0 0 1-.75.75h-.5a.75.75 0 0 1 0-1.5h.5A.75.75 0 0 1 6 8Zm2.25.75a.75.75 0 0 0 0-1.5h-.5a.75.75 0 0 0 0 1.5h.5ZM12 8a.75.75 0 0 1-.75.75h-.5a.75.75 0 0 1 0-1.5h.5A.75.75 0 0 1 12 8Zm2.25.75a.75.75 0 0 0 0-1.5h-.5a.75.75 0 0 0 0 1.5h.5Z"/></svg>',
+  down: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8.177 14.323a.25.25 0 0 1-.354 0l-2.896-2.896A.25.25 0 0 1 5.104 11H7.25V7.75a.75.75 0 0 1 1.5 0V11h2.146a.25.25 0 0 1 .177.427ZM2.25 5a.75.75 0 0 1 0-1.5h11.5a.75.75 0 0 1 0 1.5Z"/></svg>',
+  copy: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25Z"/><path d="M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"/></svg>',
+  foldUp: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M7.823 1.677a.25.25 0 0 1 .354 0l2.896 2.896A.25.25 0 0 1 10.896 5H8.75v3.25a.75.75 0 0 1-1.5 0V5H5.104a.25.25 0 0 1-.177-.427ZM13.75 11a.75.75 0 0 1 0 1.5H2.25a.75.75 0 0 1 0-1.5Z"/></svg>',
+  up: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M3.47 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.751.751 0 0 1-.018 1.042.751.751 0 0 1-1.042.018L9 4.81v7.44a.75.75 0 0 1-1.5 0V4.81L4.53 7.78a.75.75 0 0 1-1.06 0Z"/></svg>',
+  github: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>',
+  graphite: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.2 13.9 4.6v6.8L8 14.8 2.1 11.4V4.6Z"/><path d="M8 4.6 10.95 6.3v3.4L8 11.4 5.05 9.7V6.3Z" fill="currentColor" stroke="none"/></svg>',
+  comment: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.573 2.573A1.458 1.458 0 0 1 4 13.543V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h4.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"/></svg>',
+  downArrow: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M13.03 8.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.47 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l2.97 2.97V3.75a.75.75 0 0 1 1.5 0v7.44l2.97-2.97a.75.75 0 0 1 1.06 0Z"/></svg>',
+}
+
+const LANGUAGES = {
+  ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript',
+  js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
+  vue: 'xml', svelte: 'xml', html: 'xml', svg: 'xml', xml: 'xml',
+  json: 'json', css: 'css', scss: 'scss', less: 'less', md: 'markdown', yml: 'yaml', yaml: 'yaml',
+  sh: 'bash', bash: 'bash', zsh: 'bash', py: 'python', go: 'go', rs: 'rust', rb: 'ruby',
+  java: 'java', kt: 'kotlin', swift: 'swift', sql: 'sql', graphql: 'graphql', gql: 'graphql',
+  php: 'php', c: 'c', h: 'c', cpp: 'cpp', toml: 'ini', ini: 'ini', diff: 'diff', patch: 'diff',
+}
+
+const stored = (key, fallback) => {
+  try {
+    const value = localStorage.getItem(scoped(key))
+    return value === null ? fallback : JSON.parse(value)
+  } catch {
+    return fallback
+  }
+}
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+'
+const kbd = keys => `<kbd aria-hidden="true">${keys.replace('⌘', MOD)}</kbd>`
+const SAVE_KEY = kbd('⌘↵')
+const SEND_KEY = kbd('⇧⌘↵')
+for (const el of document.querySelectorAll('kbd[data-mod]')) el.textContent = el.textContent.replace('⌘', MOD)
+
+const store = (key, value) => {
+  try {
+    if (value === undefined || value === false) localStorage.removeItem(scoped(key))
+    else localStorage.setItem(scoped(key), JSON.stringify(value))
+  } catch {}
+}
+
+const session = {
+  get(key) {
+    try {
+      return JSON.parse(sessionStorage.getItem(scoped(key)) ?? 'null')
+    } catch {
+      return null
+    }
+  },
+  set(key, value) {
+    try {
+      if (value === null) sessionStorage.removeItem(scoped(key))
+      else sessionStorage.setItem(scoped(key), JSON.stringify(value))
+    } catch {}
+  },
+}
+
+function saveDraft() {
+  if (!selected) return
+  const summary = $('#summary')?.value ?? ''
+  const draft = { summary, composers, describing, threadNotes }
+  session.set(`draft:${selected}`, summary || composers.length || describing || threadNotes.length ? draft : null)
+}
+
+function restoreDraft() {
+  const draft = session.get(`draft:${selected}`)
+  $('#summary').value = draft?.summary ?? ''
+  composers = draft?.composers ?? (draft?.composer ? [draft.composer] : [])
+  describing = draft?.describing ?? null
+  threadNotes = draft?.threadNotes ?? []
+}
+
+const prefs = {
+  format: stored('format', 'split'),
+  whitespace: stored('whitespace', false),
+  compare: stored('compare', 'parent'),
+  compareMessage: stored('compareMessage', false),
+  uncommitted: { true: 'all', false: 'committed' }[stored('uncommitted', 'all')] ?? stored('uncommitted', 'all'),
+}
+if (prefs.format !== 'unified' && prefs.format !== 'split') prefs.format = 'split'
+
+let state = { version: -1, rows: [] }
+const drafts = new Map() // text typed into these boxes survives re-renders
+let editing = null // { id } of the comment, or `pr:<number>` for the title and description
+let timelineOpen = false
+let mergeMethod = ''
+let selected = decodeURIComponent(location.hash.replace(/^#branch=/, '')) || ''
+let current = null
+let renderedKey = ''
+let files = []
+let comments = []
+let jumps = []
+let commentsTab = 'pending'
+let ghFilter = 'open'
+let pendingJump = null
+let composers = []
+let threadNotes = []
+const noteAt = id => threadNotes.find(n => n.id === id)
+const composerAt = target => composers.find(c => !c.replyTo && sameTarget(c, target))
+const composerFor = el => composers.find(c => boxKey(c) === el?.closest?.('.composer')?.dataset.box)
+const lastBox = () => composers.findLast(c => !c.replyTo)
+let shownHeavy = new Set()
+let collapsed = new Set()
+let expansions = new Map()
+let previews = new Map()
+let pending = new Map()
+
+const api = (path, init) =>
+  fetch(`${path}${path.includes('?') ? '&' : '?'}t=${encodeURIComponent(token)}&repo=${encodeURIComponent(repo)}&pr=${encodeURIComponent(prNumber)}`, init).then(res => {
+    if (!res.ok) throw new Error(`${res.status}`)
+    return res.json()
+  })
+
+const newId = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36)
+const ensureIds = list => list.forEach(c => (c.id ??= newId()))
+
+const stackRows = () => state.rows.filter(row => !row.isTrunk)
+const selectedRow = () => state.rows.find(row => row.branch === selected)
+const viewedKey = file => `viewed:${selected}:${file.path}:${file.hash}`
+const isViewed = file => stored(viewedKey(file), false) || (ownDiff() && !!selectedRow()?.pr?.viewed?.includes(file.path))
+// GitHub's viewed marks belong to the PR's own diff, not to a diff against trunk or an older version
+const ownDiff = () => !versionView && !commitView && prefs.compare !== 'trunk'
+const cardOf = path => [...document.querySelectorAll('.file')].find(card => card.dataset.file === path)
+
+function hash(text) {
+  let h = 0
+  for (let i = 0; i < text.length; i++) h = (Math.imul(31, h) + text.charCodeAt(i)) | 0
+  return (h >>> 0).toString(36)
+}
+
+function select(branch) {
+  if (!branch || branch === selected) return
+  selected = branch
+  history.replaceState(null, '', `${location.search}#branch=${encodeURIComponent(branch)}`)
+  shownHeavy = new Set()
+  collapsed = new Set()
+  expansions = new Map()
+  descriptionOpen = false
+  commitView = null
+  versionView = null
+  versionsOpen = false
+  comments = stored(`comments:${branch}`, [])
+  restoreDraft()
+  renderStack()
+  loadDiff(true)
+  window.scrollTo(0, 0)
+}
+
+/* parsing */
+
+function parseFiles(diff) {
+  const generated = state.generated ? new RegExp(state.generated) : null
+  return diff
+    .split(/^(?=diff --git )/m)
+    .filter(chunk => chunk.startsWith('diff --git '))
+    .map(chunk => {
+      const lines = chunk.replace(/\n$/, '').split('\n')
+      const head = /^diff --git a\/(.*) b\/(.*)$/.exec(lines[0]) ?? []
+      const file = { oldPath: head[1], newPath: head[2], status: 'modified', binary: false, hunks: [], added: 0, removed: 0 }
+      let i = 1
+      for (; i < lines.length && !lines[i].startsWith('@@'); i++) {
+        const line = lines[i]
+        if (line.startsWith('new file mode')) file.status = 'added'
+        else if (line.startsWith('deleted file mode')) file.status = 'deleted'
+        else if (line.startsWith('rename from ')) {
+          file.oldPath = line.slice(12)
+          file.status = 'renamed'
+        } else if (line.startsWith('rename to ')) file.newPath = line.slice(10)
+        else if (line.startsWith('Binary files') || line.startsWith('GIT binary patch')) file.binary = true
+        else if (line.startsWith('--- ') && line !== '--- /dev/null') file.oldPath = line.slice(4).replace(/^a\//, '')
+        else if (line.startsWith('+++ ') && line !== '+++ /dev/null') file.newPath = line.slice(4).replace(/^b\//, '')
+      }
+      let hunk
+      for (; i < lines.length; i++) {
+        const line = lines[i]
+        const h = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/.exec(line)
+        if (h) {
+          hunk = {
+            oldStart: +h[1],
+            oldLines: h[2] === undefined ? 1 : +h[2],
+            newStart: +h[3],
+            newLines: h[4] === undefined ? 1 : +h[4],
+            heading: h[5],
+            lines: [],
+          }
+          file.hunks.push(hunk)
+          continue
+        }
+        if (!hunk || line.startsWith('\\')) continue
+        const type = line[0] === '+' ? 'add' : line[0] === '-' ? 'del' : 'ctx'
+        if (type === 'add') file.added++
+        if (type === 'del') file.removed++
+        hunk.lines.push({ type, text: line.slice(1) })
+      }
+      file.path = file.status === 'deleted' ? file.oldPath : file.newPath
+      file.hash = hash(chunk)
+      file.isGenerated = generated?.test(file.path) ?? false
+      file.isHeavy = file.isGenerated || file.added + file.removed > 1500 || chunk.length > 400_000
+      file.language = LANGUAGES[file.path.split('.').pop()?.toLowerCase() ?? '']
+      return file
+    })
+}
+
+/* highlighting */
+
+function splitHtmlLines(html) {
+  const out = []
+  const stack = []
+  let line = ''
+  const re = /(<span[^>]*>)|(<\/span>)|([^<]+)/g
+  let m
+  while ((m = re.exec(html))) {
+    if (m[1]) {
+      stack.push(m[1])
+      line += m[1]
+    } else if (m[2]) {
+      stack.pop()
+      line += m[2]
+    } else {
+      const parts = m[3].split('\n')
+      line += parts[0]
+      for (let i = 1; i < parts.length; i++) {
+        out.push(line + '</span>'.repeat(stack.length))
+        line = stack.join('') + parts[i]
+      }
+    }
+  }
+  out.push(line)
+  return out
+}
+
+function highlight(texts, language) {
+  if (!texts.length) return []
+  try {
+    if (language && hljs.getLanguage(language)) {
+      const lines = splitHtmlLines(hljs.highlight(texts.join('\n'), { language, ignoreIllegals: true }).value)
+      if (lines.length === texts.length) return lines
+    }
+  } catch {}
+  return texts.map(esc)
+}
+
+function markHtml(html, ranges, kind) {
+  if (!ranges?.length) return html
+  const template = document.createElement('template')
+  template.innerHTML = html
+  const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT)
+  const nodes = []
+  while (walker.nextNode()) nodes.push(walker.currentNode)
+  let offset = 0
+  for (const node of nodes) {
+    const start = offset
+    const end = offset + node.data.length
+    offset = end
+    const hits = ranges.filter(([a, b]) => a < end && b > start)
+    if (!hits.length) continue
+    const fragment = document.createDocumentFragment()
+    let pos = 0
+    for (const [a, b] of hits) {
+      const from = Math.max(a - start, 0)
+      const to = Math.min(b - start, node.data.length)
+      if (from > pos) fragment.append(node.data.slice(pos, from))
+      const mark = document.createElement('span')
+      mark.className = `word ${kind}`
+      mark.textContent = node.data.slice(from, to)
+      fragment.append(mark)
+      pos = to
+    }
+    if (pos < node.data.length) fragment.append(node.data.slice(pos))
+    node.replaceWith(fragment)
+  }
+  return template.innerHTML
+}
+
+function similarity(before, after) {
+  if (before.length + after.length > 2000) return 0
+  const parts = diffWordsWithSpace(before, after)
+  let common = 0
+  for (const part of parts) if (!part.added && !part.removed) common += part.value.trim().length
+  return common / Math.max(before.trim().length, after.trim().length, 1)
+}
+
+function wordRanges(before, after) {
+  const parts = diffWordsWithSpace(before, after)
+  const oldRanges = []
+  const newRanges = []
+  let o = 0
+  let n = 0
+  for (const part of parts) {
+    const length = part.value.length
+    if (part.added) {
+      if (part.value.trim()) newRanges.push([n, n + length])
+      n += length
+    } else if (part.removed) {
+      if (part.value.trim()) oldRanges.push([o, o + length])
+      o += length
+    } else {
+      o += length
+      n += length
+    }
+  }
+  return [oldRanges, newRanges]
+}
+
+function alignRun(dels, adds) {
+  const rows = []
+  let a = 0
+  for (const del of dels) {
+    let best = -1
+    let score = 0.45
+    if (dels.length * adds.length <= 2500) {
+      for (let k = a; k < adds.length; k++) {
+        const value = similarity(del.text, adds[k].text)
+        if (value > score) {
+          score = value
+          best = k
+        }
+      }
+    }
+    if (best < 0) {
+      rows.push([del, null])
+      continue
+    }
+    while (a < best) rows.push([null, adds[a++]])
+    rows.push([del, adds[a++]])
+  }
+  while (a < adds.length) rows.push([null, adds[a++]])
+  return rows
+}
+
+function prepareLines(lines, language) {
+  const oldSide = lines.filter(line => line.type !== 'add')
+  const newSide = lines.filter(line => line.type !== 'del')
+  highlight(oldSide.map(line => line.text), language).forEach((html, i) => (oldSide[i].html = html))
+  highlight(newSide.map(line => line.text), language).forEach((html, i) => {
+    if (newSide[i].type === 'add') newSide[i].html = html
+  })
+  for (let i = 0; i < lines.length; ) {
+    if (lines[i].type !== 'del') {
+      i++
+      continue
+    }
+    const dels = []
+    while (lines[i]?.type === 'del') dels.push(lines[i++])
+    const adds = []
+    while (lines[i]?.type === 'add') adds.push(lines[i++])
+    const aligned = alignRun(dels, adds)
+    dels[0].aligned = aligned
+    for (const [del, add] of aligned) {
+      if (!del || !add) continue
+      const [oldRanges, newRanges] = wordRanges(del.text, add.text)
+      del.html = markHtml(del.html, oldRanges, 'del')
+      add.html = markHtml(add.html, newRanges, 'add')
+    }
+  }
+  return lines
+}
+
+function numberLines(hunk) {
+  let o = hunk.oldStart
+  let n = hunk.newStart
+  return hunk.lines.map(line => ({
+    ...line,
+    old: line.type === 'add' ? undefined : o++,
+    new: line.type === 'del' ? undefined : n++,
+  }))
+}
+
+function contextLines(text, from, to, offset) {
+  const all = text.split('\n')
+  if (all.at(-1) === '') all.pop()
+  const out = []
+  for (let n = from; n <= Math.min(to, all.length); n++) out.push({ type: 'ctx', text: all[n - 1] ?? '', old: n + offset, new: n })
+  return out
+}
+
+/* rendering */
+
+function targetOf(line) {
+  return line.type === 'del' ? { side: 'old', line: line.old } : { side: 'new', line: line.new }
+}
+
+const sameTarget = (a, b) => !!a && !!b && a.path === b.path && a.side === b.side && a.line === b.line
+const sameBox = (a, b) => sameTarget(a, b) && a.replyTo === b.replyTo
+
+const covers = (range, path, target) =>
+  !!range && range.path === path && range.side === target.side && (range.start ?? range.line) <= target.line && target.line <= range.line
+
+const byPlace = (a, b) => a.path.localeCompare(b.path) || (a.line ?? 0) - (b.line ?? 0)
+const isFile = c => c.kind === 'file'
+const rangeLabel = c => (isFile(c) ? 'this file' : c.start && c.start !== c.line ? `lines ${c.start}–${c.line}` : `line ${c.line}`)
+
+function lnCell(path, line, number, extra = '', column = 'new') {
+  if (number === undefined) return `<td class="ln ${extra}"></td>`
+  const target = targetOf(line)
+  const commented = comments.some(c => c.kind !== 'thread' && covers(c, path, target))
+  if (composers.some(c => !c.replyTo && covers(c, path, target))) extra += ' in-range'
+  const isPending = column === 'new' && line.type !== 'del' && pending.get(path)?.has(line.new)
+  return `<td class="ln ${extra}${commented ? ' commented' : ''}${isPending ? ' pending' : ''}"${isPending ? ' title="Uncommitted change"' : ''} data-path="${esc(path)}" data-side="${target.side}" data-line="${target.line}">${number}<button class="add-comment" tabindex="-1" title="Comment on this line">+</button></td>`
+}
+
+let renderedTargets = new Set()
+const targetKey = t => (isFile(t) ? `${t.path}|file` : `${t.path}|${t.side}|${t.line}`)
+const boxKey = t => (t.replyTo ? `${targetKey(t)}|${t.replyTo}` : targetKey(t))
+
+function pendingCard(comment, index, note = '') {
+  return `<div class="comment">${pendingMsg(comment, index, `<span>on ${rangeLabel(comment)}</span>${note}`)}</div>`
+}
+
+function pendingMsg(comment, index, extra = '') {
+  return `<div class="msg"><div class="comment-head"><strong>You</strong><span class="badge">Pending</span>${comment.replyTo ? '<span>follow-up</span>' : ''}${extra}<span class="spacer"></span>
+      <button class="btn invisible" data-send-now="${index}" title="Post just this comment to GitHub now">Comment now</button>
+      <button class="btn invisible" data-edit="${index}">Edit</button>
+      <button class="btn invisible" data-remove="${index}">Delete</button></div>
+    <div class="comment-body">${bodyWithSuggestions(comment)}</div></div>`
+}
+
+function composerBox(composer) {
+  const reply = !!composer.replyTo
+  return `<div class="composer" data-box="${esc(boxKey(composer))}">
+    <textarea placeholder="${`Leave a comment on ${rangeLabel(composer)}…`}">${esc(composer.text ?? '')}</textarea>
+    <div class="actions">${composer.side === 'new' && !reply && !isFile(composer) ? '<button class="btn invisible" data-act="suggest" title="Suggest a replacement for the selected lines">± Suggest change</button>' : ''}<span class="muted hint">Esc to cancel</span>
+      <button class="btn" data-act="cancel">Cancel</button>
+      <button class="btn" data-act="send-now" title="Post just this comment to GitHub now, without the rest of the review">Add single comment${SEND_KEY}</button>
+      <button class="btn primary" data-act="save">${composer.existing ? 'Update comment' : pendingCount() ? 'Add review comment' : 'Start a review'}${SAVE_KEY}</button></div>
+    </div>`
+}
+
+function strandedComments(path, isRendered) {
+  const stranded = comments
+    .map((comment, index) => ({ comment, index }))
+    .filter(({ comment }) => !comment.kind && comment.path === path && !isRendered(comment))
+  const composerStranded = composers.filter(c => c.path === path && !isFile(c) && !isRendered(c))
+  if (!stranded.length && !composerStranded.length) return ''
+  let html = `<div class="stranded"><div class="stranded-head">Comments on lines that are no longer in this diff</div>`
+  for (const { comment, index } of stranded) {
+    if (composerAt(comment)) continue
+    html += pendingCard(comment, index)
+  }
+  for (const box of composerStranded) html += composerBox(box)
+  return `${html}</div>`
+}
+
+const closedChanges = new Set()
+
+function changesHtml(diff) {
+  const list = parseFiles(diff)
+  if (!list.length) return '<div class="placeholder">No file changes.</div>'
+  return list
+    .slice(0, 20)
+    .map(file => {
+      const head = `<details class="changes-block" data-changes-file="${esc(file.path)}" open><summary class="changes-file">${ICONS.chevron}<span class="path">${pathHtml(file.path)}</span><span class="stat"><span class="add">+${file.added}</span> <span class="del">−${file.removed}</span></span></summary>`
+      if (file.binary) return `${head}<div class="placeholder">Binary file not shown</div></details>`
+      if (file.isHeavy) return `${head}<div class="placeholder">Large diff not shown</div></details>`
+      const rows = file.hunks
+        .map(
+          hunk =>
+            hunkRow(false, [], `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@ ${hunk.heading}`) +
+            prepareLines(numberLines(hunk), file.language)
+              .map(line => `<tr class="${line.type}"><td class="ln">${line.old ?? ''}</td><td class="ln">${line.new ?? ''}</td><td class="code">${line.html ?? ''}</td></tr>`)
+              .join(''),
+        )
+        .join('')
+      return `${head}<table class="diff unified"><colgroup><col class="num"><col class="num"><col></colgroup><tbody>${rows}</tbody></table></details>`
+    })
+    .join('')
+}
+
+const threadList = () => selectedRow()?.pr?.threads ?? []
+const openResolved = new Set()
+const threadErrors = new Map()
+let renderedThreads = new Set()
+const threadLine = t => t.line ?? t.originalLine ?? 1
+const isPlaced = t => !t.file && !t.outdated && !!t.line
+
+function threadCard(thread) {
+  const first = thread.comments[0]
+  const inReview = comments.some(c => c.thread?.id === thread.id)
+  const shown = !thread.resolved || openResolved.has(thread.id)
+  const error = threadErrors.get(thread.id)
+  const id = `data-thread="${esc(thread.id)}"`
+  const buttons = (thread.resolved
+    ? `<button class="btn invisible" data-thread-act="toggle" ${id}>${shown ? 'Hide' : 'Show'}</button>` +
+      (thread.canToggle ? `<button class="btn invisible" data-thread-act="resolve" ${id}>Unresolve</button>` : '')
+    : (inReview
+        ? `<button class="btn invisible" data-thread-act="remove" ${id} title="Take your reply out of the pending review">Remove reply</button><button class="btn invisible" data-thread-act="add" ${id}>Edit reply</button>`
+        : `<button class="btn invisible" data-thread-act="add" ${id}>Reply</button>`) +
+      (thread.canToggle ? `<button class="btn invisible" data-thread-act="resolve" ${id}>Resolve</button>` : '')) +
+    (shown && first ? commentButtons('review-comment', first) : '')
+  const history = thread.comments
+    .map(
+      (c, i) =>
+        `<div class="gh-comment">${
+          i ? `<div class="gh-reply-head">${avatar({ avatarUrl: c.avatar })}<strong>${esc(c.author)}</strong><span>${esc(timeAgo(Date.parse(c.createdAt)))}</span><span class="spacer"></span>${commentButtons('review-comment', c)}</div>` : ''
+        }${editing?.id === c.id ? editBox('review-comment', c) : `<div class="markdown">${suggestionsHtml(cleanHtml(c.bodyHtml), thread.path)}</div>`}</div>`,
+    )
+    .join('')
+  return `<div class="comment gh${thread.resolved ? ' resolved' : ''}" ${id}>
+    <div class="comment-head">${avatar({ avatarUrl: first?.avatar })}<strong>${esc(first?.author ?? '')}</strong>${ghBadge(first?.url)}${
+      thread.outdated ? '<span class="badge">Outdated</span>' : ''
+    }${thread.resolved ? '<span class="badge sent">Resolved</span>' : ''}${
+      inReview ? '<span class="badge pending">Reply pending</span>' : ''
+    }<span>${esc(timeAgo(Date.parse(first?.createdAt)))}</span><span>on ${rangeLabel({ kind: thread.file ? 'file' : undefined, start: thread.start, line: threadLine(thread) })}</span><span class="spacer"></span><span class="head-actions">${buttons}</span></div>
+    ${shown ? `<div class="gh-thread">${history}</div>` : ''}
+    ${noteBox(thread, inReview)}
+    ${error ? `<div class="thread-error">${esc(error)}</div>` : ''}</div>`
+}
+
+function suggestionsHtml(html, path) {
+  if (!html.includes('js-suggested-changes-blob')) return html
+  const template = document.createElement('template')
+  template.innerHTML = html
+  const language = LANGUAGES[path.split('.').pop()?.toLowerCase() ?? '']
+  for (const blob of template.content.querySelectorAll('.js-suggested-changes-blob')) {
+    const rows = [...blob.querySelectorAll('tr')].map(tr => {
+      const code = tr.querySelector('.blob-code-inner')
+      return { del: !!code?.classList.contains('blob-code-deletion'), num: tr.querySelector('[data-line-number]')?.getAttribute('data-line-number') ?? '', text: code?.textContent ?? '' }
+    })
+    const box = document.createElement('div')
+    box.className = 'suggestion'
+    box.innerHTML = suggestionTable(rows.filter(r => r.del), rows.filter(r => !r.del), language)
+    blob.replaceWith(box)
+  }
+  return template.innerHTML
+}
+
+function suggestionTable(del, add, language) {
+  const lines = [...highlight(del.map(r => r.text), language), ...highlight(add.map(r => r.text), language)]
+  const body = [...del, ...add]
+    .map((r, i) => `<tr class="${r.del ? 'sg-del' : 'sg-add'}"><td class="sg-num">${esc(r.num)}</td><td class="sg-sign">${r.del ? '−' : '+'}</td><td class="sg-code">${lines[i]}</td></tr>`)
+    .join('')
+  return `<div class="suggestion-head">Suggested change</div><table><tbody>${body}</tbody></table>`
+}
+
+function bodyWithSuggestions(c) {
+  if (!c.code || !c.text.includes('```suggestion')) return esc(c.text)
+  const first = c.start ?? c.line
+  const language = LANGUAGES[c.path.split('.').pop()?.toLowerCase() ?? '']
+  const old = c.code.split('\n').map((text, i) => ({ del: true, num: String(first + i), text }))
+  return c.text
+    .split(/\n?```suggestion\n([\s\S]*?)\n?```\n?/)
+    .map((part, i) =>
+      i % 2
+        ? `<div class="suggestion">${suggestionTable(old, part.split('\n').map((text, k) => ({ del: false, num: String(first + k), text })), language)}</div>`
+        : esc(part),
+    )
+    .join('')
+}
+
+function noteBox(thread, inReview) {
+  const note = noteAt(thread.id)
+  const saved = comments.find(c => c.thread?.id === thread.id)?.note
+  if (!note) {
+    if (saved && !thread.resolved) return `<div class="comment-body"><strong>You (pending):</strong> ${esc(saved)}</div>`
+    return thread.resolved ? '' : `<div class="reply-field"><input readonly data-note-field="${esc(thread.id)}" placeholder="Reply…"></div>`
+  }
+  const id = `data-thread="${esc(thread.id)}"`
+  return `<div class="composer thread-note" ${id}>
+    <textarea placeholder="Reply…">${esc(note.text)}</textarea>
+    <div class="actions"><span class="muted hint">Esc to cancel</span>
+      <button class="btn" data-thread-act="note-cancel" ${id}>Cancel</button>
+      <button class="btn" data-thread-act="note-reply" ${id} title="Post this reply on GitHub now, without the rest of the review">Reply now${SEND_KEY}</button>
+      <button class="btn primary" data-thread-act="note-add" ${id}>${inReview ? 'Update' : 'Add to review'}${SAVE_KEY}</button></div>
+    </div>`
+}
+
+function strandedThreads(path, isRendered, openOnly = false) {
+  const stranded = threadList().filter(t => !t.file && t.path === path && !isRendered(t) && !(openOnly && t.resolved))
+  if (!stranded.length) return ''
+  return `<div class="stranded"><div class="stranded-head">GitHub threads on lines that are not in this diff</div>${stranded.map(threadCard).join('')}</div>`
+}
+
+function threadRows(path, targets, colspan) {
+  let html = ''
+  const row = (content, side) =>
+    colspan === 4
+      ? side === 'old'
+        ? `<tr class="thread"><td colspan="2">${content}</td><td colspan="2" class="thread-gap"></td></tr>`
+        : `<tr class="thread"><td colspan="2" class="thread-gap"></td><td colspan="2">${content}</td></tr>`
+      : `<tr class="thread"><td colspan="${colspan}">${content}</td></tr>`
+  for (const target of targets) {
+    const at = { path, ...target }
+    renderedTargets.add(targetKey(at))
+    for (const thread of threadList().filter(t => isPlaced(t) && t.path === path && t.side === at.side && t.line === at.line)) {
+      renderedThreads.add(thread.id)
+      html += row(threadCard(thread), target.side)
+    }
+    for (const comment of comments.filter(c => c.kind !== 'thread' && sameTarget(c, at))) {
+      if (composerAt(at)) continue
+      html += row(pendingCard(comment, comments.indexOf(comment)), target.side)
+    }
+    const box = composerAt(at)
+    if (box) html += row(composerBox(box), target.side)
+  }
+  return html
+}
+
+const isHalf = file => prefs.format === 'split' && (file.status === 'added' || file.status === 'deleted')
+
+function lineRows(file, lines, split) {
+  let html = ''
+  if (isHalf(file)) {
+    for (const line of lines) {
+      html += `<tr class="${line.type}">${lnCell(file.path, line, line.new ?? line.old, '', line.new === undefined ? 'old' : 'new')}<td class="code">${line.html ?? ''}</td></tr>`
+      html += threadRows(file.path, [targetOf(line)], 2)
+    }
+    return html
+  }
+  if (!split) {
+    for (const line of lines) {
+      html += `<tr class="${line.type}">${lnCell(file.path, line, line.old, '', 'old')}${lnCell(file.path, line, line.new)}<td class="code">${line.html ?? ''}</td></tr>`
+      html += threadRows(file.path, [targetOf(line)], 3)
+    }
+    return html
+  }
+  for (let i = 0; i < lines.length; ) {
+    const line = lines[i]
+    if (line.type === 'ctx') {
+      html += `<tr>${lnCell(file.path, line, line.old, '', 'old')}<td class="code old">${line.html}</td>${lnCell(file.path, line, line.new)}<td class="code">${line.html}</td></tr>`
+      html += threadRows(file.path, [targetOf(line)], 4)
+      i++
+      continue
+    }
+    const dels = []
+    while (lines[i]?.type === 'del') dels.push(lines[i++])
+    const adds = []
+    while (lines[i]?.type === 'add') adds.push(lines[i++])
+    const aligned = dels[0]?.aligned ?? adds.map(add => [null, add])
+    for (const [del, add] of aligned) {
+      const left = del
+        ? `${lnCell(file.path, del, del.old, 'del', 'old')}<td class="code old del">${del.html}</td>`
+        : '<td class="ln empty"></td><td class="code old empty"></td>'
+      const right = add
+        ? `${lnCell(file.path, add, add.new, 'add')}<td class="code add">${add.html}</td>`
+        : '<td class="ln empty"></td><td class="code empty"></td>'
+      html += `<tr>${left}${right}</tr>`
+      html += threadRows(file.path, [del && targetOf(del), add && targetOf(add)].filter(Boolean), 4)
+    }
+  }
+  return html
+}
+
+const EXPAND_STEP = 20
+
+function hunkRow(split, buttons, label, half = false) {
+  const numbers = split || half ? 1 : 2
+  const expandCell = buttons.length
+    ? `<td class="expand" colspan="${numbers}">${buttons.map(b => `<button type="button" data-expand="${b.key}" title="${esc(b.title)}" aria-label="${esc(b.title)}">${b.icon}</button>`).join('')}</td>`
+    : `<td colspan="${numbers}"></td>`
+  return `<tr class="hunk">${expandCell}<td class="heading" colspan="${split ? 3 : 1}">${esc(label)}</td></tr>`
+}
+
+function fileComments(path, openOnly = false) {
+  const at = { path, kind: 'file' }
+  let html = ''
+  for (const thread of threadList().filter(t => t.file && t.path === path && !(openOnly && t.resolved))) {
+    renderedThreads.add(thread.id)
+    html += threadCard(thread)
+  }
+  for (const comment of comments.filter(c => isFile(c) && c.path === path)) {
+    if (composerAt(at)) continue
+    html += pendingCard(comment, comments.indexOf(comment))
+  }
+  const box = composerAt(at)
+  if (box?.existing) html += composerBox(box)
+  return html ? `<div class="file-comments">${html}</div>` : ''
+}
+
+function fileOverlay(path) {
+  const box = composerAt({ path, kind: 'file' })
+  return box && !box.existing ? `<div class="file-composer">${composerBox(box)}</div>` : ''
+}
+
+function fileBody(file) {
+  renderedTargets = new Set()
+  renderedThreads = new Set()
+  const top = fileComments(file.path)
+  const body = fileBodyInner(file)
+  return top + strandedComments(file.path, c => renderedTargets.has(targetKey(c))) + strandedThreads(file.path, t => renderedThreads.has(t.id)) + body
+}
+
+function svgPreview(file) {
+  const shot = previews.get(file.path)
+  if (!shot) {
+    previews.set(file.path, {})
+    loadPreview(file)
+    return ''
+  }
+  const pane = (label, text) =>
+    text === undefined ? '' : `<figure><figcaption>${label}</figcaption><img alt="${label}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}"></figure>`
+  const html = pane('Before', shot.old) + pane('After', shot.new)
+  return html ? `<div class="svg-preview">${html}</div>` : ''
+}
+
+async function loadPreview(file) {
+  const map = previews
+  const read = params => api(`/file?${new URLSearchParams(params)}`).then(r => r.text).catch(() => undefined)
+  const [old, now] = await Promise.all([
+    file.status === 'added' ? undefined : read({ branch: selected, path: file.oldPath ?? file.path, ref: current?.mode === 'uncommitted' ? 'HEAD' : (current?.base ?? '') }),
+    file.status === 'deleted' ? undefined : read({ branch: selected, path: file.path, worktree: current?.includeWorktree ? '1' : '0' }),
+  ])
+  if (previews !== map) return
+  previews.set(file.path, { old, new: now })
+  if (old !== undefined || now !== undefined) rerenderFile(file.path)
+}
+
+function fileBodyInner(file) {
+  if (file.binary) return '<div class="placeholder">Binary file not shown</div>'
+  if (file.isHeavy && !shownHeavy.has(file.path)) {
+    return `<div class="placeholder">${file.isGenerated ? 'Generated file' : 'Large diff'} not rendered by default.
+      <button class="btn" data-show="${esc(file.path)}">Load diff</button></div>`
+  }
+  const preview = /\.svg$/i.test(file.path) ? svgPreview(file) : ''
+  if (!file.hunks.length) {
+    return preview || `<div class="placeholder">${file.status === 'renamed' ? 'File renamed without changes' : 'No content changes'}</div>`
+  }
+  const split = prefs.format === 'split' && file.status !== 'added' && file.status !== 'deleted'
+  const expanded = expansions.get(file.path) ?? { gaps: new Map(), end: 0 }
+  const hasText = expanded.text !== undefined
+  const canExpand = file.status !== 'added' && file.status !== 'deleted'
+  const lines = n => `${n} line${n === 1 ? '' : 's'}`
+  const context = (from, to) => lineRows(file, prepareLines(contextLines(expanded.text, from, to, offset), file.language), split)
+  let rows = ''
+  let previousEnd = 1
+  let offset = 0
+  file.hunks.forEach((hunk, k) => {
+    const gapFrom = previousEnd
+    const gapTo = hunk.newStart - 1
+    const gap = gapTo - gapFrom + 1
+    offset = hunk.oldStart - hunk.newStart
+    const label = `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@ ${hunk.heading}`
+    if (canExpand && gap > 0) {
+      const reveal = expanded.all ? { top: Infinity, bottom: 0 } : (expanded.gaps.get(k) ?? { top: 0, bottom: 0 })
+      const top = hasText ? Math.min(reveal.top, gap) : 0
+      const bottom = hasText ? Math.min(reveal.bottom, gap - top) : 0
+      const hidden = gap - top - bottom
+      if (top) rows += context(gapFrom, gapFrom + top - 1)
+      if (hidden) {
+        const buttons =
+          hidden > EXPAND_STEP
+            ? [
+                ...(k ? [{ key: `${k}:down`, icon: ICONS.down, title: `Expand ${EXPAND_STEP} lines down` }] : []),
+                { key: `${k}:up`, icon: ICONS.foldUp, title: `Expand ${EXPAND_STEP} lines up` },
+              ]
+            : [{ key: `${k}:all`, icon: ICONS.unfold, title: `Expand ${lines(hidden)}` }]
+        rows += hunkRow(split, buttons, label, isHalf(file))
+      }
+      if (bottom) rows += context(gapTo - bottom + 1, gapTo)
+    } else {
+      rows += hunkRow(split, [], label, isHalf(file))
+    }
+    rows += lineRows(file, prepareLines(numberLines(hunk), file.language), split)
+    previousEnd = hunk.newStart + hunk.newLines
+    offset = hunk.oldStart + hunk.oldLines - previousEnd
+  })
+  if (canExpand) {
+    const rest = hasText ? contextLines(expanded.text, previousEnd, Infinity, offset) : null
+    const end = expanded.all ? Infinity : expanded.end
+    if (rest && end) rows += lineRows(file, prepareLines(rest.slice(0, end), file.language), split)
+    const hidden = rest ? Math.max(0, rest.length - end) : 0
+    if (!rest || hidden) {
+      const button =
+        !rest || hidden > EXPAND_STEP
+          ? { key: 'end', icon: ICONS.down, title: `Expand ${EXPAND_STEP} lines down` }
+          : { key: 'end:all', icon: ICONS.unfold, title: `Expand ${lines(hidden)}` }
+      rows += hunkRow(split, [button], rest ? `${hidden} more line${hidden === 1 ? '' : 's'}` : '')
+    }
+  }
+  const cols = split
+    ? '<col class="num"><col><col class="num"><col>'
+    : isHalf(file)
+      ? '<col class="num"><col>'
+      : '<col class="num"><col class="num"><col>'
+  return `${preview}<table class="diff ${split ? 'split' : 'unified'}"><colgroup>${cols}</colgroup><tbody>${rows}</tbody></table>`
+}
+
+function bars(file) {
+  const total = file.added + file.removed
+  const filled = total ? Math.min(5, Math.max(1, Math.round(Math.log2(total + 1)))) : 0
+  const adds = total ? Math.round((filled * file.added) / total) : 0
+  return `<span class="bars">${Array.from({ length: 5 }, (_, i) => `<i class="${i < adds ? 'add' : i < filled ? 'del' : ''}"></i>`).join('')}</span>`
+}
+
+function pathHtml(path) {
+  const at = path.lastIndexOf('/')
+  return at < 0 ? esc(path) : `<span class="dir">${esc(path.slice(0, at + 1))}</span>${esc(path.slice(at + 1))}`
+}
+
+function isCollapsed(file) {
+  if (collapsed.has(file.path)) return true
+  return isViewed(file) && !collapsed.has(`open:${file.path}`)
+}
+
+function fileCard(file) {
+  const viewed = isViewed(file)
+  const closed = isCollapsed(file)
+  const status = { added: 'Added', deleted: 'Deleted', renamed: 'Renamed' }[file.status]
+  const name = file.status === 'renamed' ? `${pathHtml(file.oldPath)} → ${pathHtml(file.newPath)}` : pathHtml(file.path)
+  const count = comments.filter(c => c.path === file.path).length
+  const openThreadCount = threadList().filter(t => t.path === file.path && !t.resolved).length
+  const side = isHalf(file) ? (file.status === 'added' ? ' half new-side' : ' half old-side') : ''
+  return `<section class="file${closed ? ' collapsed' : ''}${side}" data-file="${esc(file.path)}">
+    <div class="file-head">
+      <button class="btn icon invisible" data-collapse="${esc(file.path)}" title="${closed ? 'Expand' : 'Collapse'} file">${ICONS.chevron}</button>
+      <span class="path" title="${esc(file.path)}">${name}</span>
+      <button class="btn icon invisible" data-copy="${esc(file.path)}" title="Copy path">${ICONS.copy}</button>
+      ${file.hunks.length && !file.binary && file.status !== 'added' && file.status !== 'deleted' && !expansions.get(file.path)?.all ? `<button class="btn icon invisible" data-expand="all" title="Expand all lines">${ICONS.unfold}</button>` : ''}
+      ${status ? `<span class="badge">${status}</span>` : ''}
+      <span class="spacer"></span>
+      <span class="stat"><span class="add">+${file.added}</span> <span class="del">−${file.removed}</span>${bars(file)}</span>
+      ${pending.has(file.path) ? '<span class="badge pending" title="Has uncommitted changes">Uncommitted</span>' : ''}
+      ${openThreadCount ? `<span class="badge gh" title="Unresolved GitHub review threads">${openThreadCount} open thread${openThreadCount === 1 ? '' : 's'}</span>` : ''}
+      ${count ? `<span class="badge pending">${count} comment${count === 1 ? '' : 's'}</span>` : ''}
+      <button class="btn icon invisible" data-file-comment="${esc(file.path)}" title="Comment on this file">${ICONS.comment}</button>
+      <label class="viewed-toggle"><input type="checkbox" data-viewed="${esc(file.path)}" ${viewed ? 'checked' : ''}>Viewed</label>
+    </div>
+    ${closed ? '' : fileOverlay(file.path)}
+    <div class="file-body">${closed ? '' : fileBody(file)}</div>
+  </section>`
+}
+
+const PUSH_TIP = { ahead: 'Local commits not on GitHub yet', rewritten: 'Rebased locally, needs a force push' }
+const PR_DOT = { OPEN: 'Green dot: open PR', MERGED: 'Purple dot: merged PR', CLOSED: 'Red dot: closed PR' }
+
+function laneTip(row) {
+  const pr = row.pr
+  return [
+    row.isTrunk ? 'Trunk' : pr ? (pr.isDraft ? 'Grey dot: draft PR' : (PR_DOT[pr.state] ?? `PR ${pr.state.toLowerCase()}`)) : 'Hollow dot: no PR yet',
+    row.isCurrent ? 'Ring around the dot: the checked-out branch' : '',
+    row.needsRestack ? "Dotted line: not based on its parent's latest commit" : '',
+  ].filter(Boolean).join('\n')
+}
+
+function renderStack() {
+  $('#stack-source').textContent = state.repo ? `· ${state.repo}` : ''
+  $('#stack').innerHTML = state.rows
+    .map(row => {
+      const pr = row.pr
+      const stat = row.diff
+        ? `<span class="stat" title="Lines added and removed against the parent branch"><span class="add">+${row.diff.added}</span> <span class="del">−${row.diff.removed}</span></span>`
+        : ''
+      const title = pr
+        ? `<span class="num">#${pr.number}</span><span class="title">${esc(pr.title)}</span>`
+        : row.title
+          ? `<span class="title">${esc(row.title)}</span>`
+          : `<span class="title ${row.isTrunk ? '' : 'branch'}">${esc(row.branch)}</span>`
+      const classes = ['row', row.isTrunk ? 'trunk' : '', row.branch === selected ? 'selected' : ''].join(' ')
+      return `<div class="${classes}" data-branch="${esc(row.branch)}" title="${esc(row.branch)}">${row.lane.replace('>', `><title>${esc(laneTip(row))}</title>`)}${title}${
+        row.needsRestack ? `<span class="restack" title="Needs a restack: not based on its parent's latest commit">↻</span>` : ''
+      }${row.dirty ? '<span class="restack" title="Uncommitted changes in the working tree">●</span>' : ''}${
+        row.push ? `<span class="restack" title="${PUSH_TIP[row.push]}">${row.push === 'ahead' ? '↑' : '⇅'}</span>` : ''
+      }${stat}</div>`
+    })
+    .join('')
+}
+
+function renderSidebar() {
+  renderChecks()
+  const viewedCount = files.filter(isViewed).length
+  $('#files-progress').textContent = files.length ? `${viewedCount} / ${files.length} viewed` : ''
+  $('#files-section').hidden = !files.length
+  $('#files').innerHTML = files
+    .map(file => {
+      const at = file.path.lastIndexOf('/')
+      const viewed = isViewed(file)
+      return `<div class="file-item${viewed ? ' viewed' : ''}${file.path === fileInView ? ' in-view' : ''}" data-goto="${esc(file.path)}" title="${esc(file.path)}">
+        <span class="check">${viewed ? '✓' : pending.has(file.path) ? '<i class="dot" title="Uncommitted changes"></i>' : ''}</span>
+        <span class="name"><span>${at < 0 ? '' : `<span class="muted">${esc(file.path.slice(0, at + 1))}</span>`}${esc(file.path.slice(at + 1))}</span></span>
+        <span class="stat"><span class="add">+${file.added}</span> <span class="del">−${file.removed}</span></span></div>`
+    })
+    .join('')
+  const commits = current?.commits ?? []
+  $('#commits-section').hidden = !commits.length
+  $('#commits').innerHTML = commits
+    .map(
+      c =>
+        `<div class="commit${c.full === commitView ? ' active' : ''}" data-commit="${esc(c.full ?? '')}" title="${esc(`${c.subject}\n${c.author}, ${timeAgo(c.when)}\nClick to see this commit on its own`)}"><code>${esc(c.sha)}</code><span>${esc(c.subject)}</span></div>`,
+    )
+    .join('')
+  const versions = current?.versions ?? []
+  $('#versions-section').hidden = versions.length < 2
+  $('#versions').innerHTML = versions
+    .toReversed()
+    .map(
+      v =>
+        `<div class="commit${versionView?.to === v.number ? ' active' : ''}" data-version="${v.number}" title="${esc(`${KIND_TIPS[v.kind] ?? v.kind}\n${v.sha.slice(0, 8)}: click to see what changed in this version`)}"><code>v${v.number}</code><span>${esc(versionDate(v))}</span><span class="muted">${esc(kindLabel(v))}</span></div>`,
+    )
+    .join('')
+}
+
+const KIND_LABELS = { seen: 'first seen', commit: 'new commits', 'force-push': 'force-pushed' }
+const KIND_TIPS = {
+  seen: 'The first version this app saw',
+  commit: 'Commits were pushed on top of the previous version',
+  'force-push': 'The branch was rewritten: rebased, restacked or amended',
+}
+const kindLabel = v => KIND_LABELS[v.kind] ?? v.kind
+const versionDate = v => new Date(v.time * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
+/* versions */
+
+let versionView = null
+const versionDiffs = new Map()
+
+function showVersion(to, from = to - 1) {
+  versionView = { from, to }
+  commitView = null
+  const latest = current?.versions?.at(-1)?.number
+  renderSidebar()
+  renderHeader()
+  renderCommit()
+  window.scrollTo(0, 0)
+}
+
+let versionsOpen = false
+
+function versionPicker() {
+  if (current?.mode === 'uncommitted') return ''
+  const versions = current?.versions ?? []
+  const latest = versions.at(-1)?.number
+  const view = versionView ?? { from: prefs.compare === 'trunk' ? -1 : 0, to: latest }
+  const to = versions.find(v => v.number === view.to)
+  const from = versions.find(v => v.number === view.from)
+  const trunk = esc(state.trunk ?? 'trunk')
+  const label = versionView ? (from ? `v${from.number} → v${to.number}` : `v${to.number} vs parent`) : view.from < 0 ? `vs ${trunk}` : 'vs parent'
+  const fromRadio = (value, title, disabled) =>
+    `<label class="from"><input type="radio" name="version-from" data-version-pick="from" value="${value}" title="${title}"${view.from === value ? ' checked' : ''}${disabled ? ' disabled' : ''}></label>`
+  return `<span class="version-menu">
+      <button class="btn" data-act="versions" aria-expanded="${versionsOpen}" title="What to compare: the parent branch, ${trunk}, or earlier versions of this branch">${label} ▾</button>
+      ${
+        versionsOpen
+          ? `<div class="version-popover"><div class="version-hint"><span class="muted">Compare from on the left, to on the right</span><button class="btn small" data-act="versions-reset" title="Back to the parent branch and the latest version"${!versionView && prefs.compare !== 'trunk' ? ' disabled' : ''}>Reset</button></div><div class="version-picker">
+      <div class="version-row">${fromRadio(-1, `Compare with ${trunk}`, view.to !== latest)}<span class="to"></span><span class="version-label">${trunk}</span></div>
+      <div class="version-row">${fromRadio(0, 'Compare with the parent branch')}<span class="to"></span><span class="version-label">Parent branch</span></div>
+      ${versions
+        .map(
+          v => `<div class="version-row${v.number === view.to ? ' current' : ''}">
+        ${fromRadio(v.number, `Compare from v${v.number}`, v.number >= view.to)}
+        <label class="to"><input type="radio" name="version-to" data-version-pick="to" value="${v.number}" title="Compare to v${v.number}"${v.number === view.to ? ' checked' : ''}${v.number <= view.from ? ' disabled' : ''}></label>
+        <span class="version-label"><span>v${v.number} <code>${esc(v.sha.slice(0, 7))}</code>${v.number === latest ? ' <span class="badge">Latest</span>' : ''}</span>
+          <span class="muted" title="${esc(KIND_TIPS[v.kind] ?? '')}">${esc(versionDate(v))} · ${esc(kindLabel(v))}</span></span></div>`,
+        )
+        .join('')}
+    </div></div>`
+          : ''
+      }
+    </span>`
+}
+
+function pickVersions(from, to) {
+  const latest = current?.versions?.at(-1)?.number
+  if (from > 0 || (to && to !== latest)) return showVersion(to, Math.max(from, 0))
+  versionView = null
+  const compare = from < 0 ? 'trunk' : 'parent'
+  if (prefs.compare !== compare) return setPref('compare', compare)
+  renderSidebar()
+  renderHeader()
+  renderCommit()
+}
+
+async function renderVersion() {
+  const section = $('#commit-view')
+  const versions = current?.versions ?? []
+  const find = n => versions.find(v => v.number === n)
+  const to = find(versionView.to)
+  const from = find(versionView.from)
+  if (!to) {
+    versionView = null
+    return renderCommit()
+  }
+  section.hidden = false
+  document.body.classList.add('commit-view')
+  const key = `${from?.sha ?? 'base'}:${to.sha}:${prefs.whitespace ? 1 : 0}`
+  const loaded = versionDiffs.get(key)
+  section.innerHTML = `<div class="commit-nav">
+      <button class="btn small" data-commit="" title="Back to all changes of the branch">← All changes</button>
+      <span class="muted">${from ? `Changes from v${from.number} to v${to.number}` : `All changes of v${to.number}`}</span>
+    </div>
+    ${loaded?.note ? `<div class="version-note muted">${loaded.note}</div>` : ''}
+    <div class="changes-body">${loaded?.html ?? '<div class="placeholder">Loading…</div>'}</div>`
+  if (loaded) return
+  const ws = prefs.whitespace ? '1' : '0'
+  const result = await api(
+    from ? `/interdiff?${new URLSearchParams({ oldBase: from.base, old: from.sha, newBase: to.base, new: to.sha, ws })}` : `/changes?${new URLSearchParams({ from: to.base, to: to.sha, ws })}`,
+  ).catch(() => ({ error: 'unreachable' }))
+  versionDiffs.set(key, {
+    html: result.error ? '<div class="placeholder">These versions are not available any more.</div>' : changesHtml(result.diff ?? ''),
+    note: result.conflict
+      ? `v${from.number} doesn't apply cleanly to the newer base, so conflicting files show conflict markers.`
+      : result.rebased
+        ? `The branch was rebased in between; changes that came from the parent branch are left out.`
+        : '',
+  })
+  if (versionView?.to === to.number && versionView.from === (from?.number ?? 0)) renderVersion()
+}
+
+/* single commit */
+
+let commitView = null
+const commitDiffs = new Map()
+
+function showCommit(sha) {
+  commitView = sha || null
+  versionView = null
+  versionsOpen = false
+  renderSidebar()
+  renderHeader()
+  renderCommit()
+  window.scrollTo(0, 0)
+}
+
+async function renderCommit() {
+  if (versionView) return renderVersion()
+  const section = $('#commit-view')
+  const commits = current?.commits ?? []
+  const at = commits.findIndex(c => c.full === commitView)
+  if (at < 0) commitView = null
+  section.hidden = !commitView
+  document.body.classList.toggle('commit-view', !!commitView)
+  if (!commitView) return
+  const c = commits[at]
+  const key = `${c.full}:${prefs.whitespace ? 1 : 0}`
+  const older = commits[at + 1]
+  const newer = commits[at - 1]
+  section.innerHTML = `<div class="commit-nav">
+      <button class="btn small" data-commit="" title="Back to all changes of the branch">← All changes</button>
+      <span class="muted">Commit ${commits.length - at} of ${commits.length}</span>
+      <button class="btn small" data-commit="${esc(older?.full ?? '')}" ${older ? '' : 'disabled'} title="Older commit">‹ Older</button>
+      <button class="btn small" data-commit="${esc(newer?.full ?? '')}" ${newer ? '' : 'disabled'} title="Newer commit">Newer ›</button>
+    </div>
+    <div class="commit-message"><div class="commit-title">${esc(c.subject)}</div>${c.body ? `<div class="commit-body">${esc(c.body)}</div>` : ''}
+      <div class="muted commit-meta"><code>${esc(c.sha)}</code> · ${esc(c.author)}, ${esc(timeAgo(c.when))}</div></div>
+    <div class="changes-body">${commitDiffs.get(key) ?? '<div class="placeholder">Loading…</div>'}</div>`
+  if (commitDiffs.has(key) || !c.parent) return
+  const params = new URLSearchParams({ from: c.parent, to: c.full, ws: prefs.whitespace ? '1' : '0' })
+  const result = await api(`/changes?${params}`).catch(() => ({ error: 'unreachable' }))
+  commitDiffs.set(key, result.error ? '<div class="placeholder">This commit\'s changes are not available.</div>' : changesHtml(result.diff ?? ''))
+  if (commitView === c.full) renderCommit()
+}
+
+const MEDIA_HOSTS = /^https:\/\/([a-z0-9-]+\.)*(github\.com|githubusercontent\.com)\//i
+
+DOMPurify.addHook('afterSanitizeAttributes', node => {
+  if (node.tagName === 'A') {
+    node.setAttribute('target', '_blank')
+    node.setAttribute('rel', 'noreferrer noopener')
+  }
+  if (node.tagName === 'IMG' || node.tagName === 'VIDEO' || node.tagName === 'SOURCE') {
+    const src = node.getAttribute('src') ?? ''
+    if (src && !MEDIA_HOSTS.test(src)) node.removeAttribute('src')
+    node.removeAttribute('srcset')
+  }
+})
+
+const cleanHtml = html =>
+  DOMPurify.sanitize(html.replace(/\sstyle=("[^"]*"|'[^']*')/gi, ''), {
+    FORBID_TAGS: ['style', 'form', 'iframe', 'object', 'embed'],
+    FORBID_ATTR: ['style'],
+  })
+
+let descriptionHtml = null
+let descriptionOpen = false
+
+// attribution lines differ by design between PR bodies and commits, so they never count as a difference
+const TRAILER = /^(?:🤖 Generated with .*|Co-Authored-By: .*)$/gim
+const comparable = text => (text ?? '').replace(/\r\n/g, '\n').replace(TRAILER, '').replace(/[ \t]+$/gm, '').trim()
+
+const wordsHtml = (online, local) =>
+  diffWordsWithSpace(online, local)
+    .map(part => (part.removed ? (part.value.trim() ? `<del>${esc(part.value)}</del>` : '') : part.added && part.value.trim() ? `<ins>${esc(part.value)}</ins>` : esc(part.value)))
+    .join('')
+
+// the commit text line by line: similar lines show their changed words, other lines are marked whole
+function changedHtml(online, local) {
+  let html = ''
+  let dels = []
+  const lines = value => value.replace(/\n$/, '').split('\n').map(text => ({ text }))
+  for (const part of diffLines(online, local)) {
+    if (part.removed) {
+      dels = lines(part.value)
+      continue
+    }
+    if (part.added) {
+      for (const [del, add] of alignRun(dels, lines(part.value)))
+        html += del && add ? `${wordsHtml(del.text, add.text)}\n` : del ? `<del class="line">${esc(del.text)}</del>\n` : `<ins class="line">${esc(add.text)}</ins>\n`
+    } else {
+      html += dels.map(del => `<del class="line">${esc(del.text)}</del>\n`).join('') + esc(part.value)
+    }
+    dels = []
+  }
+  return html + dels.map(del => `<del class="line">${esc(del.text)}</del>\n`).join('')
+}
+
+function renderDescription() {
+  renderDescriptionBody()
+  renderTimeline()
+  renderMergeBox()
+}
+
+function renderDescriptionBody() {
+  const section = $('#description')
+  const pr = selectedRow()?.pr
+  const draftBody = !pr && current?.branch === selected ? (current?.draft?.body ?? '') : ''
+  const body = pr ? (pr.bodyHtml?.trim() ?? '') : draftBody
+  const showDraft = !pr && !!current?.draft
+  const draft = current?.branch === selected ? current?.draft : undefined
+  const differs = pr?.body !== undefined && !!draft && (comparable(pr.title) !== comparable(draft.title) || comparable(pr.body) !== comparable(draft.body))
+  const compare = differs && prefs.compareMessage
+  const compareToggle = section.querySelector('[data-act="compare-message"]')
+  compareToggle.hidden = !differs
+  compareToggle.textContent = compare ? 'Hide commit message' : 'Compare with commit message'
+  section.hidden = !pr && !showDraft && !compare
+  const editingPr = !!pr && editing?.id === `pr:${pr.number}`
+  section.querySelector('[data-pr-act="pr-edit"]').hidden = !pr?.can?.update || editingPr
+  section.classList.toggle('editing', editingPr)
+  if (editingPr) {
+    descriptionHtml = null
+    const target = section.querySelector('.description-body')
+    if (!typingIn(target)) target.innerHTML = prEditor(pr)
+    return renderDescriptionThreads()
+  }
+  section.classList.toggle('draft', !pr)
+  section.classList.toggle('compare', compare)
+  if (section.hidden) {
+    descriptionHtml = null
+    return
+  }
+  const key = `${pr ? 'html' : 'text'}:${body}:${compare ? JSON.stringify(draft) : ''}`
+  if (key !== descriptionHtml) {
+    descriptionHtml = key
+    const target = section.querySelector('.description-body')
+    if (compare) {
+      target.innerHTML = `<p class="draft-note">The PR description differs from the commit message.</p><div class="description-compare">
+        <div><div class="compare-head">PR description</div><div class="commit-title">${esc(pr.title)}</div>${body ? cleanHtml(body) : '<p class="muted">No description.</p>'}</div>
+        <div><div class="compare-head">Commit message</div><div class="commit-title">${wordsHtml(pr.title, draft.title)}</div>${
+          draft.body ? `<div class="commit-body">${changedHtml(comparable(pr.body), comparable(draft.body))}</div>` : '<p class="muted">The commit message has no body.</p>'
+        }</div></div>`
+    } else if (pr) {
+      target.innerHTML = body ? cleanHtml(body) : '<p class="muted">No description provided.</p>'
+    } else {
+      target.innerHTML = `<p class="draft-note">Preview from the first commit's message, which becomes the PR title and description.</p>${
+        body ? `<div class="commit-body">${esc(body)}</div>` : '<p class="muted">The commit message has no body.</p>'
+      }`
+    }
+  }
+  sizeDescription()
+  requestAnimationFrame(sizeDescription)
+  renderDescriptionThreads()
+}
+
+function sizeDescription() {
+  const section = $('#description')
+  if (section.hidden) return
+  const inner = section.querySelector('.description-body')
+  section.classList.toggle('open', descriptionOpen)
+  const overflows = inner.scrollHeight > 220
+  section.classList.toggle('capped', overflows && !descriptionOpen)
+  const toggle = section.querySelector('.description-toggle')
+  toggle.hidden = !overflows
+  toggle.textContent = descriptionOpen ? 'Show less' : 'Show all'
+}
+
+let describing = null
+
+function renderDescriptionThreads() {
+  const box = $('#description .description-threads')
+  if (!box) return
+  const quote = q => (q ? `<blockquote>${esc(q)}</blockquote>` : '')
+  let html = ''
+  comments.forEach((c, index) => {
+    if (c.kind !== 'description' || describing?.index === index) return
+    html += `<div class="comment"><div class="comment-head"><strong>You</strong><span class="badge">Pending</span><span>on the description</span><span class="spacer"></span>
+      <button class="btn invisible" data-send-now="${index}" title="Post just this comment to GitHub now">Comment now</button><button class="btn invisible" data-describe-edit="${index}">Edit</button><button class="btn invisible" data-remove="${index}">Delete</button></div>
+      <div class="comment-body">${quote(c.quote)}${esc(c.text)}</div></div>`
+  })
+  if (describing) {
+    html += `<div class="composer">${describing.quote ? `<blockquote>${esc(describing.quote)}</blockquote>` : ''}
+      <textarea placeholder="Comment on the PR description (posted in the review text, quoting your selection)…">${esc(describing.text ?? '')}</textarea>
+      <div class="actions"><span class="muted hint">Esc to cancel</span>
+        <button class="btn" data-act="describe-cancel">Cancel</button>
+        <button class="btn" data-act="describe-send" title="Post just this comment to GitHub now, without the rest of the review">Add single comment${SEND_KEY}</button>
+        <button class="btn primary" data-act="describe-save">${describing.index === undefined ? 'Add comment' : 'Update comment'}${SAVE_KEY}</button></div></div>`
+  }
+  box.innerHTML = html
+  box.hidden = !html
+}
+
+function openDescribe(quote, index) {
+  const existing = index === undefined ? undefined : comments[index]
+  describing = { quote: existing?.quote ?? quote, text: existing?.text ?? '', index }
+  renderDescriptionThreads()
+  const area = $('#description .composer textarea')
+  area?.focus()
+  saveDraft()
+}
+
+function saveDescribe() {
+  if (!describing) return
+  const text = $('#description .composer textarea')?.value.trim() ?? ''
+  const { quote, index } = describing
+  describing = null
+  if (index !== undefined) comments.splice(index, 1)
+  if (text) {
+    comments.push({ kind: 'description', path: 'PR description', side: 'new', line: 0, id: Date.now(), quote, text, base: current?.parent })
+  }
+  persistComments()
+  renderHeader()
+  renderCommentViews()
+  saveDraft()
+}
+
+function descriptionSelection() {
+  const selection = window.getSelection()
+  const body = $('#description .description-body')
+  if (!selection || selection.isCollapsed || !body.contains(selection.anchorNode)) return ''
+  return selection.toString().trim().slice(0, 1000)
+}
+
+const REVIEW_STATES = {
+  APPROVED: ['approved', 'Approved', '✓'],
+  CHANGES_REQUESTED: ['changes', 'Requested changes', '±'],
+  COMMENTED: ['commented', 'Commented', '💬'],
+  DISMISSED: ['dismissed', 'Review dismissed', '–'],
+  PENDING: ['requested', 'Review pending', '…'],
+  REQUESTED: ['requested', 'Review requested', '○'],
+}
+
+function labelInk(color) {
+  const [r, g, b] = [0, 2, 4].map(i => Number.parseInt(color.slice(i, i + 2), 16))
+  return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#1f2328' : '#ffffff'
+}
+
+function prInfo(pr) {
+  const status = pr.state === 'MERGED' ? 'merged' : pr.state === 'CLOSED' ? 'closed' : pr.isDraft ? 'draft' : 'open'
+  const reviewers = (pr.reviewers ?? [])
+    .map(r => {
+      const [kind, label, mark] = REVIEW_STATES[r.state] ?? REVIEW_STATES.REQUESTED
+      const again =
+        pr.state === 'OPEN' && kind !== 'requested'
+          ? `<button class="rerequest" data-act="rerequest" data-number="${pr.number}" data-name="${esc(r.name)}" title="Re-request review from ${esc(r.name)}" aria-label="Re-request review from ${esc(r.name)}">↻</button>`
+          : ''
+      return `<span class="reviewer ${kind}" title="${esc(`${r.name}: ${label}`)}"><i>${mark}</i>${esc(r.name)}${again}</span>`
+    })
+    .join('')
+  const labels = (pr.labels ?? [])
+    .map(l => {
+      const color = /^[0-9a-f]{6}$/i.test(l.color) ? l.color : '8b949e'
+      return `<span class="label" data-color="${color}" title="${esc(l.description ?? l.name)}">${esc(l.name)}</span>`
+    })
+    .join('')
+  return `<div class="pr-info">
+    <span class="state ${status}">${status[0].toUpperCase()}${status.slice(1)}</span>
+    ${mergeButton(pr)}
+    ${
+      pr.state === 'OPEN'
+        ? `<button class="btn" data-act="pr-ready" data-number="${pr.number}" data-ready="${pr.isDraft}">${pr.isDraft ? 'Ready for review' : 'Convert to draft'}</button>`
+        : ''
+    }
+    ${pr.author ? `<span class="author"><span class="muted">Author</span>${esc(pr.author)}</span>` : ''}
+    <span class="reviewers"><span class="muted">${reviewers ? 'Reviewers' : 'No reviewers'}</span>${reviewers}${
+      pr.state === 'OPEN'
+        ? `<button class="btn small" data-act="reviewers" data-number="${pr.number}">${reviewers ? 'Edit reviewers' : '+ Request reviewers'}</button>`
+        : ''
+    }</span>
+    ${
+      labels || pr.state === 'OPEN'
+        ? `<span class="labels">${labels}${pr.state === 'OPEN' ? `<button class="btn small" data-act="labels" data-number="${pr.number}">${labels ? 'Edit labels' : '+ Add labels'}</button>` : ''}</span>`
+        : ''
+    }
+  </div>`
+}
+
+function paintLabels() {
+  for (const el of document.querySelectorAll('.label[data-color]')) {
+    const color = el.dataset.color
+    el.style.setProperty('--label', `#${color}`)
+    el.style.setProperty('--label-ink', labelInk(color))
+  }
+}
+
+const shortBranch = branch => (branch ?? '').replace(/^[^/]+\//, '')
+
+const ICON_COLORS = ['#d1242f', '#e16f24', '#b08800', '#65a30d', '#1a7f37', '#0d9488', '#0891b2', '#0969da', '#4338ca', '#8250df', '#c026d3', '#db2777', '#57606a', '#7c4a03']
+
+function mix(text) {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193)
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b)
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35)
+  return (h ^ (h >>> 16)) >>> 0
+}
+
+function updateIdentity() {
+  const root = stackRows().at(-1)?.branch ?? selected
+  const name = shortBranch(root) || 'stack'
+  const color = ICON_COLORS[mix(root || 'stack') % ICON_COLORS.length]
+  const letter = esc((name.match(/[a-z0-9]/i)?.[0] ?? 'S').toUpperCase())
+  const icon =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${color}"/>` +
+    `<text x="16" y="22.5" font-size="19" font-weight="700" font-family="system-ui,-apple-system,sans-serif" fill="#fff" text-anchor="middle">${letter}</text></svg>`
+  const link = $('#favicon')
+  const href = `data:image/svg+xml,${encodeURIComponent(icon)}`
+  if (link.getAttribute('href') !== href) link.setAttribute('href', href)
+  const row = selectedRow()
+  const draftTitle = current?.branch === selected ? current?.draft?.title : undefined
+  const label = row?.pr ? `#${row.pr.number} ${row.pr.title}` : draftTitle || shortBranch(selected) || 'Review'
+  const pendingCountNow = pendingCount()
+  document.title = `${pendingCountNow ? `(${pendingCountNow}) ` : ''}${label} · ${name}`
+}
+
+const branchChip = name =>
+  `<span class="chip">${esc(name)}<button class="chip-copy" data-copy="${esc(name)}" title="Copy branch name">${ICONS.copy}</button></span>`
+
+function renderHeader() {
+  const row = selectedRow()
+  if (!row) {
+    $('#header').innerHTML = '<h1>Pick a branch</h1>'
+    renderDescription()
+    return
+  }
+  const pr = row.pr
+  const title = pr
+    ? `${esc(pr.title)} <span class="num">#${pr.number}</span>
+      <span class="pr-links">
+        <a class="btn icon invisible" href="${esc(pr.url)}" target="_blank" rel="noreferrer" title="Open on GitHub">${ICONS.github}</a>
+        ${pr.graphiteUrl ? `<a class="btn icon invisible" href="${esc(pr.graphiteUrl)}" target="_blank" rel="noreferrer" title="Open on Graphite">${ICONS.graphite}</a>` : ''}
+      </span>`
+    : current?.draft?.title && current.branch === row.branch
+      ? esc(current.draft.title)
+      : esc(row.title ?? row.branch)
+  const base = current?.parent ?? (prefs.compare === 'trunk' ? state.trunk : row.parent)
+  const totals = files.reduce((sum, f) => ({ added: sum.added + f.added, removed: sum.removed + f.removed }), { added: 0, removed: 0 })
+  const order = stackRows()
+  const index = order.findIndex(r => r.branch === selected)
+  const changePaths = shownChangePaths()
+  const allClosed = changePaths ? changePaths.length > 0 && changePaths.every(p => closedChanges.has(p)) : files.length > 0 && files.every(isCollapsed)
+  $('#header').innerHTML = `
+    ${
+      pr
+        ? prInfo(pr)
+        : `<div class="pr-info"><span class="state none">No PR yet</span>
+</div>`
+    }
+    <h1>${title}</h1>
+    <div class="meta">
+      ${
+        current?.mode === 'uncommitted'
+          ? `${branchChip(row.branch)}<span title="receives">←</span><span class="chip">working copy</span>`
+          : `${branchChip(base)}<span title="receives">←</span>${branchChip(row.branch)}`
+      }
+      <span>${files.length} file${files.length === 1 ? '' : 's'}</span>
+      <span class="stat"><span class="add">+${totals.added}</span> <span class="del">−${totals.removed}</span></span>
+      ${current?.mode === 'all' ? '<span class="badge pending">Includes uncommitted changes</span>' : ''}
+      ${current?.mode === 'uncommitted' ? '<span class="badge pending">Uncommitted changes only</span>' : ''}
+    </div>
+    <div class="toolbar">
+      <span class="segmented" role="radiogroup" aria-label="Diff layout">
+        <button data-format="split" ${radio(prefs.format === 'split')}>Split</button>
+        <button data-format="unified" ${radio(prefs.format === 'unified')}>Unified</button>
+      </span>
+      ${versionPicker()}
+      <label class="switch"><input type="checkbox" data-toggle="whitespace" ${prefs.whitespace ? '' : 'checked'}>Hide whitespace</label>
+      <span class="spacer"></span>
+      <button class="btn icon" data-nav="-1" ${index >= order.length - 1 ? 'disabled' : ''} title="Parent branch ( [ )">${ICONS.downArrow}</button>
+      <button class="btn icon" data-nav="1" ${index <= 0 ? 'disabled' : ''} title="Child branch ( ] )">${ICONS.up}</button>
+      <button class="btn" data-act="collapse-all">${allClosed ? 'Expand all' : 'Collapse all'}</button>
+      <button class="btn" data-act="comments" title="All comments">Comments</button>
+      <button class="btn primary" data-act="review">Review${pendingCount() ? ` <span class="count">${pendingCount()}</span>` : ''}</button>
+    </div>`
+  showBusy()
+  paintLabels()
+  document.documentElement.style.setProperty('--header-height', `${$('#header').offsetHeight}px`)
+  updateIdentity()
+  renderDescription()
+}
+
+const serverNotice = () => state.preparing || (state.error ? `${state.error}${state.fix ? ` Run in a terminal: ${state.fix}` : ''}` : '')
+
+function renderDiff() {
+  $('#notice').textContent = serverNotice() || current?.error || ''
+  const paths = new Set(files.map(f => f.path))
+  const gone = [
+    ...new Set([
+      ...comments.filter(c => (!c.kind || isFile(c)) && !paths.has(c.path)).map(c => c.path),
+      ...threadList().filter(t => !t.resolved && !paths.has(t.path)).map(t => t.path),
+    ]),
+  ]
+  const orphans = gone
+    .map(path => `<section class="file" data-file="${esc(path)}"><div class="file-head"><span class="path">${pathHtml(path)}</span><span class="badge">No longer changed</span></div>
+      <div class="file-body">${fileComments(path, true)}${strandedComments(path, () => false)}${strandedThreads(path, () => false, true)}</div></section>`)
+    .join('')
+  $('#diff').innerHTML = orphans + (files.length
+    ? files.map(fileCard).join('')
+    : current?.error
+      ? ''
+      : '<div class="empty-state">No changes on this branch.</div>')
+}
+
+function renderAll() {
+  const scroll = window.scrollY
+  renderHeader()
+  renderSidebar()
+  renderDiff()
+  renderCommentViews()
+  renderCommit()
+  window.scrollTo(0, scroll)
+  markFileInView()
+}
+
+function rerenderFile(path) {
+  const file = files.find(f => f.path === path)
+  const card = cardOf(path)
+  if (file && card) card.outerHTML = fileCard(file)
+  else if (!file) renderDiff()
+}
+
+/* data */
+
+async function loadDiff(force = false) {
+  if (!selected) return
+  const params = new URLSearchParams({
+    branch: selected,
+    compare: prefs.compare,
+    ws: prefs.whitespace ? '1' : '0',
+    uncommitted: { all: '1', committed: '0', only: 'only' }[prefs.uncommitted] ?? '1',
+  })
+  let result
+  try {
+    result = await api(`/diff?${params}`)
+  } catch {
+    return
+  }
+  if (result.branch && result.branch !== selected) return
+  const key = JSON.stringify([result.diff, result.pending, result.error, result.base])
+  current = result
+  if (!force && key === renderedKey) {
+    renderHeader()
+    renderSidebar()
+    return
+  }
+  renderedKey = key
+  previews = new Map()
+  files = result.error ? [] : parseFiles(result.diff ?? '')
+  pending = new Map(
+    parseFiles(result.pending ?? '').map(file => [
+      file.path,
+      new Set(file.hunks.flatMap(hunk => numberLines(hunk).filter(line => line.type === 'add').map(line => line.new))),
+    ]),
+  )
+  const reopen = [...expansions.keys()]
+  for (const path of reopen) expansions.set(path, { ...expansions.get(path), text: undefined })
+  renderAll()
+  for (const path of reopen) expand(path, null)
+  applyJump()
+}
+
+async function expand(path, key) {
+  if (!files.some(f => f.path === path)) return
+  const expansion = expansions.get(path) ?? { gaps: new Map(), end: 0 }
+  if (key === 'all') expansion.all = true
+  else if (key === 'end') expansion.end += EXPAND_STEP
+  else if (key === 'end:all') expansion.end = Infinity
+  else if (key !== null) {
+    const [k, direction] = key.split(':')
+    const reveal = expansion.gaps.get(Number(k)) ?? { top: 0, bottom: 0 }
+    if (direction === 'down') reveal.top += EXPAND_STEP
+    else if (direction === 'up') reveal.bottom += EXPAND_STEP
+    else reveal.top = Infinity
+    expansion.gaps.set(Number(k), reveal)
+  }
+  expansions.set(path, expansion)
+  if (expansion.text === undefined) {
+    const params = new URLSearchParams({ branch: selected, path, worktree: current?.includeWorktree ? '1' : '0' })
+    const result = await api(`/file?${params}`).catch(() => ({}))
+    if (result.text === undefined) return
+    expansion.text = result.text
+  }
+  rerenderFile(path)
+}
+
+const pendingCount = () => comments.length
+
+function persistComments() {
+  store(`comments:${selected}`, comments.length ? comments : undefined)
+}
+
+function timeAgo(at) {
+  const minutes = Math.round((Date.now() - (at ?? 0)) / 60_000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.round(minutes / 60)
+  return hours < 24 ? `${hours} h ago` : new Date(at).toLocaleDateString()
+}
+
+function collect() {
+  return stackRows().flatMap(row => {
+    const list = row.branch === selected ? comments : stored(`comments:${row.branch}`, [])
+    return list.map((comment, index) => ({ ...comment, branch: row.branch, index }))
+  })
+}
+
+function locationLabel(c) {
+  if (c.kind === 'description') return 'PR description'
+  if (isFile(c) || c.file) return `${c.path} (file)`
+  return `${c.path}:${c.start && c.start !== c.line ? `${c.start}–${c.line}` : c.line}`
+}
+
+function commentItems(list) {
+  if (!list.length) return ''
+  const groups = new Map()
+  for (const comment of list) groups.set(comment.branch, [...(groups.get(comment.branch) ?? []), comment])
+  let html = ''
+  for (const [branch, items] of groups) {
+    html += `<div class="group-head">${esc(branch)}</div>`
+    for (const comment of items) {
+      jumps.push(comment)
+      html += `<div class="comment-item" data-jump="${jumps.length - 1}">
+        <div class="where">${comment.kind === 'thread' ? `${ghBadge(comment.thread?.url)}<span class="muted">reply</span>` : ''}<code>${esc(locationLabel(comment))}</code>
+          <button class="btn invisible delete-item" data-remove-at="${jumps.length - 1}" title="Delete this comment">Delete</button></div>
+        <div class="text">${esc(comment.kind === 'thread' ? comment.note : comment.text)}</div></div>`
+    }
+  }
+  return html
+}
+
+function ghItems(threads) {
+  let html = ''
+  for (const row of stackRows()) {
+    const items = threads.filter(t => t.branch === row.branch)
+    if (!items.length) continue
+    html += `<div class="group-head">${esc(row.branch)}</div>`
+    for (const t of items) {
+      const first = t.comments[0]
+      const last = t.comments.at(-1)
+      jumps.push({ branch: t.branch, path: t.path, side: t.side, line: threadLine(t), threadId: t.id })
+      html += `<div class="comment-item gh" data-jump="${jumps.length - 1}">
+        <div class="where">${ghBadge(first?.url)}<code>${esc(t.path)}${t.file ? ' (file)' : `:${threadLine(t)}`}</code>${t.outdated ? '<span class="badge">Outdated</span>' : ''}${
+          t.resolved ? '<span class="badge sent">Resolved</span>' : ''
+        }<span class="muted">${esc(last?.author ?? '')} · ${esc(timeAgo(Date.parse(last?.createdAt)))}</span></div>
+        <div class="text"><strong>${esc(first?.author ?? '')}:</strong> ${esc(first?.body ?? '')}</div>${
+          t.comments.length > 1 ? `<div class="text muted">${t.comments.length - 1} repl${t.comments.length === 2 ? 'y' : 'ies'}</div>` : ''
+        }</div>`
+    }
+  }
+  return html
+}
+
+function renderCommentViews() {
+  jumps = []
+  const pendingAll = collect()
+  const layer = pendingAll.filter(c => c.branch === selected)
+  $('#submit-list').innerHTML = layer.length
+    ? `<div class="list-head">${layer.length} pending comment${layer.length === 1 ? '' : 's'} on this PR</div>${commentItems(layer)}`
+    : '<div class="list-head muted">No line comments on this PR yet: click a line or drag over line numbers to add some.</div>'
+  const elsewhere = pendingAll.length - layer.length
+  if (elsewhere) {
+    $('#submit-list').innerHTML += `<div class="empty-note">${elsewhere} more pending on other PRs of the stack; open them to submit those.</div>`
+  }
+  const threads = stackRows().flatMap(row => (row.pr?.threads ?? []).map(thread => ({ ...thread, branch: row.branch })))
+  const ghCounts = { open: threads.filter(t => !t.resolved).length, resolved: threads.filter(t => t.resolved).length, all: threads.length }
+  const tab = (key, label, count) =>
+    `<button data-act="comments-tab" data-tab="${key}" ${radio(commentsTab === key)}>${label} <span class="count">${count}</span></button>`
+  const tabs = `<div class="comments-tabs"><span class="segmented" role="radiogroup" aria-label="Which comments">${tab('pending', 'Pending', pendingAll.length)}${tab('github', 'On GitHub', ghCounts.open)}</span>${
+    commentsTab === 'github'
+      ? `<span class="segmented" role="radiogroup" aria-label="Which GitHub threads">${['open', 'resolved', 'all']
+          .map(key => `<button data-act="gh-filter" data-filter="${key}" ${radio(ghFilter === key)}>${key[0].toUpperCase()}${key.slice(1)} <span class="count">${ghCounts[key]}</span></button>`)
+          .join('')}</span>`
+      : ''
+  }</div>`
+  if (commentsTab === 'github') {
+    $('#comments-list').innerHTML = tabs + (ghItems(threads.filter(t => (ghFilter === 'open' ? !t.resolved : ghFilter === 'resolved' ? t.resolved : true))) || '<div class="empty-note">No GitHub threads here.</div>')
+    return
+  }
+  $('#comments-list').innerHTML = tabs + (commentItems(pendingAll) || '<div class="empty-note">Nothing pending. Comments wait here until you submit the review.</div>')
+}
+
+function applyJump() {
+  const target = pendingJump
+  if (!target || target.branch !== selected) return
+  if (target.kind === 'description' || target.kind === 'summary') {
+    pendingJump = null
+    $(target.kind === 'summary' ? '#overall-review' : '#description').scrollIntoView({ block: 'start' })
+    return
+  }
+  if (!files.length) return
+  pendingJump = null
+  const file = files.find(f => f.path === target.path)
+  if (!file) return
+  if (isCollapsed(file)) {
+    collapsed.delete(file.path)
+    if (isViewed(file)) collapsed.add(`open:${file.path}`)
+    rerenderFile(file.path)
+  }
+  if (target.threadId) {
+    const card = document.querySelector(`#diff .comment.gh[data-thread="${CSS.escape(target.threadId)}"]`)
+    if (card) {
+      window.scrollTo({ top: card.getBoundingClientRect().top + window.scrollY - $('#header').offsetHeight - 40 })
+      card.classList.add('flash')
+      setTimeout(() => card.classList.remove('flash'), 1600)
+      return
+    }
+  }
+  const cell = [...document.querySelectorAll('#diff td.ln[data-line]')].find(
+    c => c.dataset.path === target.path && c.dataset.side === target.side && Number(c.dataset.line) === target.line,
+  )
+  if (!cell) {
+    scrollToFile(target.path)
+    return
+  }
+  const top = cell.getBoundingClientRect().top + window.scrollY - $('#header').offsetHeight - 120
+  window.scrollTo({ top })
+  cell.closest('tr').classList.add('flash')
+  setTimeout(() => cell.closest('tr')?.classList.remove('flash'), 1600)
+}
+
+function jumpTo(target) {
+  pendingJump = target
+  if (target.branch === selected) applyJump()
+  else select(target.branch)
+}
+
+function openComposer(target) {
+  const existing = comments.find(c => c.kind !== 'thread' && sameBox(c, target))
+  const file = isFile(target)
+  const start = target.start ?? existing?.start ?? target.line
+  const open = composers.find(c => sameBox(c, target))
+  const touched = new Set([target.path])
+  composers = composers.filter(c => {
+    const keep = (c.text ?? '').trim() && !sameBox(c, target)
+    if (!keep) touched.add(c.path)
+    return keep
+  })
+  const box = { path: target.path, ...(file ? { kind: 'file' } : { side: target.side, start, line: target.line }), text: target.text ?? open?.text ?? existing?.text ?? '', existing: !!existing, ...(target.replyTo ? { replyTo: target.replyTo } : {}) }
+  composers.push(box)
+  touched.forEach(rerenderFile)
+  const area = document.querySelector(`.composer[data-box="${CSS.escape(boxKey(box))}"] textarea`)
+  area?.focus()
+  area?.setSelectionRange(area.value.length, area.value.length)
+  saveDraft()
+}
+
+function codeAt(range) {
+  if (isFile(range)) return ''
+  const file = files.find(f => f.path === range.path)
+  const found = new Map()
+  for (const hunk of file?.hunks ?? []) {
+    for (const line of numberLines(hunk)) {
+      if (covers(range, range.path, targetOf(line))) found.set(targetOf(line).line, line.text)
+    }
+  }
+  const text = expansions.get(range.path)?.text?.split('\n')
+  const out = []
+  for (let n = range.start ?? range.line; n <= range.line; n++) {
+    const line = found.get(n) ?? (range.side === 'new' ? text?.[n - 1] : undefined)
+    if (line !== undefined) out.push(line)
+  }
+  return out.join('\n')
+}
+
+function saveComposer(composer) {
+  if (!composer) return
+  const text = document.querySelector(`.composer[data-box="${CSS.escape(boxKey(composer))}"] textarea`)?.value.trim() ?? composer.text?.trim() ?? ''
+  const target = isFile(composer) ? { path: composer.path, kind: 'file' } : { path: composer.path, side: composer.side, line: composer.line }
+  const range = composer.start !== composer.line ? { ...target, start: composer.start } : target
+  comments = comments.filter(c => c.kind === 'thread' || !sameBox(c, composer))
+  if (text) comments.push({ ...range, text, ...(isFile(range) ? {} : { code: codeAt(range) }), base: current?.parent })
+  comments.sort(byPlace)
+  composers = composers.filter(c => c !== composer)
+  persistComments()
+  rerenderFile(target.path)
+  renderHeader()
+  renderCommentViews()
+  saveDraft()
+}
+
+const postReview = (list, { summary = '', event = 'COMMENT' } = {}) => runAction({ type: 'review', branch: selected, comments: list, summary, event })
+
+async function sendNow(comment, button) {
+  button.disabled = true
+  button.textContent = 'Posting…'
+  const result = await postReview([comment]).catch(() => null)
+  if (!result?.ok) {
+    button.disabled = false
+    button.textContent = 'Retry'
+    $('#notice').textContent = `Not posted, the comment is kept: ${result?.message ?? 'the review server did not answer'}`
+    return false
+  }
+  comments = comments.filter(c => c !== comment)
+  persistComments()
+  if (comment.kind !== 'description') rerenderFile(comment.path)
+  renderHeader()
+  renderCommentViews()
+  renderDescriptionThreads()
+  showTip(document.querySelector('[data-act="review"]') ?? button, 'Posted to GitHub ✓')
+  return true
+}
+
+async function sendComposerNow(button, composer) {
+  if (!composer) return
+  const text = button.closest('.composer')?.querySelector('textarea')?.value.trim() ?? ''
+  if (!text) return
+  const target = { path: composer.path, side: composer.side, line: composer.line }
+  saveComposer(composer)
+  const index = comments.findIndex(c => c.kind !== 'thread' && sameBox(c, composer))
+  if (index < 0) return
+  await sendNow(comments[index], document.querySelector(`[data-send-now="${index}"]`) ?? button)
+}
+
+const ghBadge = url =>
+  url
+    ? `<a class="badge gh" href="${esc(url)}" target="_blank" rel="noreferrer noopener" title="Open this thread on GitHub">GitHub ↗</a>`
+    : '<span class="badge gh">GitHub</span>'
+
+function threadComment(thread, note = '') {
+  const range = thread.file ? { path: thread.path } : { path: thread.path, side: thread.side, ...(thread.start ? { start: thread.start } : {}), line: threadLine(thread) }
+  return {
+    kind: 'thread',
+    ...(thread.file ? { file: true } : {}),
+    ...range,
+    text: thread.comments.map(c => `@${c.author}: ${c.body.trim().slice(0, 2000)}`).join('\n\n'),
+    ...(note ? { note } : {}),
+    code: thread.outdated || thread.file ? '' : codeAt(range),
+    base: current?.parent,
+    thread: { id: thread.id, url: thread.comments[0]?.url ?? '' },
+  }
+}
+
+function refreshThread(thread) {
+  rerenderFile(thread.path)
+  renderHeader()
+  renderCommentViews()
+}
+
+async function resolveThread(thread, button) {
+  const resolve = !thread.resolved
+  button.disabled = true
+  button.textContent = resolve ? 'Resolving…' : 'Reopening…'
+  threadErrors.delete(thread.id)
+  const result = await runAction({ type: 'thread-resolve', threadId: thread.id, resolve, branch: selected }).catch(() => null)
+  if (result?.ok) {
+    thread.resolved = resolve
+    openResolved.delete(thread.id)
+  } else threadErrors.set(thread.id, result ? (result.message ?? 'GitHub refused the change') : 'The review server did not answer')
+  refreshThread(thread)
+}
+
+async function replyOnGitHub(thread, button, body) {
+  if (!body) return
+  button.disabled = true
+  button.textContent = 'Posting…'
+  threadErrors.delete(thread.id)
+  const result = await runAction({ type: 'thread-reply', threadId: thread.id, body }).catch(() => null)
+  if (result?.ok) {
+    if (result.data?.comment) thread.comments.push(result.data.comment)
+    threadNotes = threadNotes.filter(n => n.id !== thread.id)
+    saveDraft()
+  } else threadErrors.set(thread.id, result ? (result.message ?? 'GitHub refused the reply') : 'The review server did not answer')
+  refreshThread(thread)
+}
+
+function threadAct(button) {
+  const thread = threadList().find(t => t.id === button.dataset.thread)
+  const act = button.dataset.threadAct
+  if (!thread) return
+  if (act === 'toggle') {
+    if (!openResolved.delete(thread.id)) openResolved.add(thread.id)
+    refreshThread(thread)
+  }
+  if (act === 'add') {
+    if (!noteAt(thread.id)) threadNotes.push({ id: thread.id, path: thread.path, text: comments.find(c => c.thread?.id === thread.id)?.note ?? '' })
+    refreshThread(thread)
+    saveDraft()
+    const area = document.querySelector(`.thread-note[data-thread="${CSS.escape(thread.id)}"] textarea`)
+    area?.focus()
+    area?.setSelectionRange(area.value.length, area.value.length)
+    return
+  }
+  if (act === 'note-add') {
+    const note = noteAt(thread.id)?.text.trim() ?? ''
+    comments = [...comments.filter(c => c.thread?.id !== thread.id), threadComment(thread, note)].sort(byPlace)
+    threadNotes = threadNotes.filter(n => n.id !== thread.id)
+    persistComments()
+    refreshThread(thread)
+    saveDraft()
+  }
+  if (act === 'note-cancel') {
+    threadNotes = threadNotes.filter(n => n.id !== thread.id)
+    refreshThread(thread)
+    saveDraft()
+  }
+  if (act === 'note-reply') replyOnGitHub(thread, button, noteAt(thread.id)?.text.trim() ?? '')
+  if (act === 'remove') {
+    comments = comments.filter(c => c.thread?.id !== thread.id)
+    persistComments()
+    refreshThread(thread)
+  }
+  if (act === 'resolve') resolveThread(thread, button)
+}
+
+function insertSuggestion(composer, area) {
+  if (!composer || !area) return
+  const before = area.value.slice(0, area.selectionStart)
+  const block = `${before && !before.endsWith('\n') ? '\n' : ''}\`\`\`suggestion\n${codeAt(composer)}\n\`\`\`\n`
+  area.setRangeText(block, area.selectionStart, area.selectionEnd, 'end')
+  area.focus()
+  composer.text = area.value
+  saveDraft()
+}
+
+function closeComposer(composer) {
+  if (!composer) return
+  composers = composers.filter(c => c !== composer)
+  rerenderFile(composer.path)
+  saveDraft()
+}
+
+function clearComments() {
+  comments = []
+  persistComments()
+  renderAll()
+}
+
+// labels of header buttons waiting for GitHub, kept across header redraws
+const busy = new Map()
+const busyKey = button => `${button.dataset.act}:${button.dataset.number ?? selected}`
+function setBusy(key, text) {
+  if (text) busy.set(key, text)
+  else busy.delete(key)
+  renderHeader()
+}
+function showBusy() {
+  for (const button of $('#header').querySelectorAll('[data-act]')) {
+    const text = busy.get(busyKey(button))
+    if (!text) continue
+    button.textContent = text
+    button.disabled = true
+  }
+}
+
+async function setReady(button) {
+  const key = busyKey(button)
+  const ready = button.dataset.ready === 'true'
+  setBusy(key, ready ? 'Marking ready…' : 'Converting…')
+  let text = 'Failed'
+  try {
+    const result = await runAction({ type: 'pr-ready', number: Number(button.dataset.number), ready })
+    if (!result) text = 'No answer'
+    else if (!result.ok) $('#notice').textContent = `GitHub refused the change: ${result.message ?? 'unknown error'}`
+    else text = ready ? 'Ready ✓' : 'Draft ✓'
+  } catch {}
+  setBusy(key, text)
+  setTimeout(() => setBusy(key), 4000)
+}
+
+async function sendReview() {
+  const button = document.querySelector('#submit [data-act="send"]')
+  const summary = $('#summary').value.trim()
+  const event = document.querySelector('#submit [name="event"]:checked')?.value ?? 'COMMENT'
+  if (!comments.length && !summary && event !== 'APPROVE') {
+    $('#summary').focus()
+    return
+  }
+  button.disabled = true
+  button.textContent = 'Submitting…'
+  $('#submit-error').textContent = ''
+  const result = await postReview(comments, { summary, event }).catch(() => null)
+  button.disabled = false
+  button.innerHTML = `Submit review${SAVE_KEY}`
+  if (!result?.ok) {
+    $('#submit-error').textContent = `Not submitted, your comments are kept: ${result?.message ?? 'the review server did not answer'}`
+    return
+  }
+  $('#summary').value = ''
+  saveDraft()
+  clearComments()
+  $('#submit').hidden = true
+  const moved = result.data?.moved
+  showTip(document.querySelector('[data-act="review"]'), moved ? `Review submitted ✓ (${moved} comment${moved === 1 ? '' : 's'} outside the PR's diff went into the review text)` : 'Review submitted ✓')
+}
+
+function navigate(step) {
+  const order = stackRows()
+  const next = order[order.findIndex(r => r.branch === selected) - step]
+  if (next) select(next.branch)
+}
+
+function setPref(key, value) {
+  prefs[key] = value
+  store(key, value)
+  if (key === 'format') {
+    renderAll()
+    return
+  }
+  expansions = new Map()
+  loadDiff(true)
+}
+
+let fileInView
+function markFileInView() {
+  const mid = window.innerHeight / 2
+  const card = [...document.querySelectorAll('#diff .file')].find(c => {
+    const r = c.getBoundingClientRect()
+    return r.top <= mid && r.bottom > mid
+  })
+  markFile(card?.dataset.file)
+}
+function markFile(path) {
+  if (path === fileInView) return
+  fileInView = path
+  for (const item of document.querySelectorAll('#files .file-item')) {
+    const on = item.dataset.goto === path
+    item.classList.toggle('in-view', on)
+    if (on) item.scrollIntoView({ block: 'nearest' })
+  }
+}
+let inViewFrame
+window.addEventListener('scroll', () => (inViewFrame ??= requestAnimationFrame(() => ((inViewFrame = undefined), markFileInView()))), { passive: true })
+// the file under the pointer beats the middle of the window; leaving the diff keeps the last one
+document.addEventListener('pointerover', e => {
+  const path = e.target.closest?.('#diff .file')?.dataset.file
+  if (path) markFile(path)
+})
+
+function scrollToFile(path) {
+  const card = cardOf(path)
+  if (card) window.scrollTo({ top: card.getBoundingClientRect().top + window.scrollY - $('#header').offsetHeight - 8 })
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text)
+    return
+  } catch {}
+  const field = document.createElement('textarea')
+  field.value = text
+  field.setAttribute('readonly', '')
+  field.className = 'offscreen'
+  document.body.append(field)
+  field.select()
+  const ok = document.execCommand('copy')
+  field.remove()
+  if (!ok) throw new Error('copy refused')
+}
+
+function showTip(anchor, text) {
+  const rect = anchor.getBoundingClientRect()
+  const tip = document.createElement('div')
+  tip.className = 'tip'
+  tip.textContent = text
+  document.body.append(tip)
+  tip.style.setProperty('--x', `${rect.left + rect.width / 2}px`)
+  tip.style.setProperty('--y', `${rect.bottom + 6}px`)
+  anchor.classList.add('copied')
+  setTimeout(() => {
+    tip.remove()
+    anchor.classList.remove('copied')
+  }, 1400)
+}
+
+/* reviewer picker */
+
+let picker = null
+
+const runAction = body => api('/action', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+
+function avatar(person) {
+  const url = typeof person.avatarUrl === 'string' && MEDIA_HOSTS.test(person.avatarUrl) ? person.avatarUrl : ''
+  return url ? `<img class="avatar" src="${esc(url)}" alt="">` : '<span class="avatar"></span>'
+}
+
+function renderPicker() {
+  const box = $('#picker')
+  if (!picker) {
+    box.hidden = true
+    return
+  }
+  const list = box.querySelector('.picker-list')
+  const foot = box.querySelector('.picker-foot')
+  if (picker.kind === 'labels') return renderLabelPicker(list, foot)
+  if (picker.error) {
+    list.innerHTML = `<div class="empty-note">${esc(picker.error)}</div>`
+    return
+  }
+  if (!picker.data) {
+    list.innerHTML = '<div class="empty-note">Loading people from GitHub…</div>'
+    return
+  }
+  const query = picker.query.toLowerCase()
+  const matches = p => !query || p.login.toLowerCase().includes(query) || (p.name ?? '').toLowerCase().includes(query)
+  const reviewed = new Map(picker.data.reviewed.map(r => [r.login, r.state]))
+  const seen = new Set()
+  const take = people =>
+    people.filter(p => {
+      if (seen.has(p.login) || !matches(p)) return false
+      seen.add(p.login)
+      return true
+    })
+  const sections = [
+    ['Suggestions', take(picker.data.suggestions)],
+    ['Requested', take(picker.data.requested)],
+    ['Everyone else', take([...picker.data.users, ...picker.extra])],
+  ]
+  const row = p => {
+    const state = reviewed.get(p.login)
+    return `<div class="person${picker.selected.has(p.login) ? ' selected' : ''}" data-person="${esc(p.login)}">
+      <span class="check">${picker.selected.has(p.login) ? '✓' : ''}</span>${avatar(p)}
+      <span><strong>${esc(p.login)}</strong> <span class="muted">${esc(p.name ?? '')}</span>
+      ${state ? `<br><span class="muted small">${esc((REVIEW_STATES[state] ?? REVIEW_STATES.COMMENTED)[1])}: select to re-request</span>` : ''}</span></div>`
+  }
+  list.innerHTML =
+    sections
+      .filter(([, people]) => people.length)
+      .map(([title, people]) => `<div class="picker-section">${title}</div>${people.map(row).join('')}`)
+      .join('') || `<div class="empty-note">${picker.searching ? 'Searching…' : 'Nobody found.'}</div>`
+  const added = [...picker.selected].filter(l => !picker.initial.has(l)).length
+  const removed = [...picker.initial].filter(l => !picker.selected.has(l)).length
+  foot.textContent = added || removed ? `${added} to add, ${removed} to remove: applied when you close this` : 'Close to apply'
+}
+
+function showPicker(button, title, placeholder) {
+  const rect = button.getBoundingClientRect()
+  const box = $('#picker')
+  box.hidden = false
+  box.style.setProperty('--top', `${rect.bottom + 6}px`)
+  box.style.setProperty('--left', `${Math.max(8, Math.min(rect.left, window.innerWidth - 380))}px`)
+  box.querySelector('.picker-head strong').textContent = title
+  box.querySelector('input').placeholder = placeholder
+  box.querySelector('input').value = ''
+  box.querySelector('input').focus()
+}
+
+function renderLabelPicker(list, foot) {
+  if (!picker.data) {
+    list.innerHTML = `<div class="empty-note">${esc(picker.error ?? 'Loading labels from GitHub…')}</div>`
+    return
+  }
+  const query = picker.query.toLowerCase()
+  const shown = picker.data.filter(l => !query || l.name.toLowerCase().includes(query) || (l.description ?? '').toLowerCase().includes(query))
+  list.innerHTML =
+    shown
+      .map(
+        l => `<div class="person${picker.selected.has(l.name) ? ' selected' : ''}" data-person="${esc(l.name)}">
+      <span class="check">${picker.selected.has(l.name) ? '✓' : ''}</span><span class="label-dot" data-color="${/^[0-9a-f]{6}$/i.test(l.color) ? l.color : '8b949e'}"></span>
+      <span><strong>${esc(l.name)}</strong>${l.description ? `<br><span class="muted small">${esc(l.description)}</span>` : ''}</span></div>`,
+      )
+      .join('') || '<div class="empty-note">No label found.</div>'
+  for (const dot of list.querySelectorAll('.label-dot')) dot.style.setProperty('--label', `#${dot.dataset.color}`)
+  const added = [...picker.selected].filter(l => !picker.initial.has(l)).length
+  const removed = [...picker.initial].filter(l => !picker.selected.has(l)).length
+  foot.textContent = added || removed ? `${added} to add, ${removed} to remove: applied when you close this` : 'Close to apply'
+}
+
+let repoLabels = null
+
+async function openLabelPicker(button) {
+  showPicker(button, 'Apply labels', 'Filter labels')
+  const number = Number(button.dataset.number)
+  const current = new Set((state.rows.find(r => r.pr?.number === number)?.pr?.labels ?? []).map(l => l.name))
+  picker = { kind: 'labels', number, query: '', selected: new Set(current), initial: current, data: repoLabels }
+  renderPicker()
+  const result = await runAction({ type: 'labels-load' }).catch(() => null)
+  if (picker?.number !== number || picker.kind !== 'labels') return
+  if (result?.ok) picker.data = repoLabels = result.data
+  else if (!picker.data) picker.error = result?.message ?? 'The review server did not answer.'
+  renderPicker()
+}
+
+async function openPicker(button) {
+  showPicker(button, 'Request up to 15 reviewers', 'Find a user')
+  const number = Number(button.dataset.number)
+  const pr = state.rows.find(r => r.pr?.number === number)?.pr
+  const requested = new Set((pr?.reviewers ?? []).filter(r => r.state === 'REQUESTED').map(r => r.name))
+  const cached = state.people ?? []
+  // shows the people seen before right away; GitHub's answer replaces them
+  const data = cached.length ? { suggestions: [], requested: cached.filter(p => requested.has(p.login)), reviewed: [], users: cached } : null
+  picker = { number, query: '', selected: new Set(requested), initial: requested, extra: [], data }
+  renderPicker()
+  const result = await runAction({ type: 'reviewers-load', number }).catch(() => null)
+  if (picker?.number !== number) return
+  if (!result?.ok) {
+    if (!picker.data) picker.error = result?.message ?? 'The review server did not answer.'
+  } else {
+    const added = [...picker.selected].filter(l => !picker.initial.has(l))
+    const removed = new Set([...picker.initial].filter(l => !picker.selected.has(l)))
+    picker.data = result.data
+    picker.initial = new Set(result.data.requested.map(p => p.login))
+    picker.selected = new Set([...picker.initial, ...added].filter(l => !removed.has(l)))
+    remember([...result.data.suggestions, ...result.data.requested, ...result.data.users])
+  }
+  renderPicker()
+}
+
+function remember(people) {
+  state.people = [...people, ...(state.people ?? [])].filter((p, i, list) => p?.login && list.findIndex(o => o.login === p.login) === i)
+}
+
+let searchTimer
+
+function searchPicker(query) {
+  picker.query = query
+  renderPicker()
+  clearTimeout(searchTimer)
+  if (!query || !picker.data || picker.kind === 'labels') return
+  searchTimer = setTimeout(async () => {
+    picker.searching = true
+    renderPicker()
+    const result = await runAction({ type: 'reviewers-load', number: picker.number, query }).catch(() => null)
+    if (!picker) return
+    picker.searching = false
+    if (result?.ok) {
+      picker.extra = [...picker.extra, ...result.data.users]
+      remember(result.data.users)
+    }
+    renderPicker()
+  }, 350)
+}
+
+async function closePicker() {
+  if (!picker) return
+  const { kind, number, selected, initial, data } = picker
+  picker = null
+  renderPicker()
+  const add = [...selected].filter(l => !initial.has(l))
+  const remove = [...initial].filter(l => !selected.has(l))
+  if (!add.length && !remove.length) return
+  if (kind === 'labels') updateLabels(number, data, add, remove)
+  else updateReviewers(number, add, remove)
+}
+
+async function updateLabels(number, known, add, remove) {
+  $('#notice').textContent = 'Updating labels on GitHub…'
+  const before = state
+  state = {
+    ...state,
+    rows: state.rows.map(row => {
+      if (row.pr?.number !== number) return row
+      const kept = (row.pr.labels ?? []).filter(l => !remove.includes(l.name))
+      return { ...row, pr: { ...row.pr, labels: [...kept, ...known.filter(l => add.includes(l.name))] } }
+    }),
+  }
+  renderHeader()
+  const result = await runAction({ type: 'labels-set', number, add, remove }).catch(() => null)
+  if (!result?.ok && state.version === before.version) {
+    state = before
+    renderHeader()
+  }
+  $('#notice').textContent = !result
+    ? 'The review server did not answer: labels were not changed.'
+    : result.ok
+      ? ''
+      : `GitHub refused the label change: ${result.message ?? 'unknown error'}`
+}
+
+async function updateReviewers(number, add, remove) {
+  $('#notice').textContent = 'Updating reviewers on GitHub…'
+  const before = state
+  state = {
+    ...state,
+    rows: state.rows.map(row => {
+      if (row.pr?.number !== number) return row
+      const kept = (row.pr.reviewers ?? []).filter(r => !remove.includes(r.name)).map(r => (add.includes(r.name) ? { ...r, state: 'REQUESTED' } : r))
+      return { ...row, pr: { ...row.pr, reviewers: [...kept, ...add.filter(name => !kept.some(r => r.name === name)).map(name => ({ name, state: 'REQUESTED' }))] } }
+    }),
+  }
+  renderHeader()
+  const result = await runAction({ type: 'reviewers-set', number, add, remove }).catch(() => null)
+  if (!result?.ok && state.version === before.version) {
+    state = before
+    renderHeader()
+  }
+  $('#notice').textContent = !result
+    ? 'The review server did not answer: reviewers were not changed.'
+    : result.ok
+      ? ''
+      : `GitHub refused the reviewer change: ${result.message ?? 'unknown error'}`
+}
+
+/* events */
+
+document.addEventListener('click', event => {
+  const t = event.target
+  if (t.closest('td.ln[data-line]') || t.closest('a.badge.gh')) return
+  if (picker && !t.closest('#picker') && !t.closest('[data-act="reviewers"], [data-act="labels"]')) closePicker()
+  if (versionsOpen && !t.closest('.version-menu')) {
+    versionsOpen = false
+    renderHeader()
+  }
+  const person = t.closest('#picker [data-person]')
+  if (person && picker?.data) {
+    const login = person.dataset.person
+    if (picker.selected.has(login)) picker.selected.delete(login)
+    else if (picker.kind === 'labels' || picker.selected.size < 15) picker.selected.add(login)
+    renderPicker()
+    return
+  }
+  const code = t.closest('#diff td.code:not(.empty)')
+  if (code && window.getSelection()?.isCollapsed !== false) {
+    let ln = code.previousElementSibling
+    if (!ln?.dataset.line) ln = ln?.previousElementSibling
+    if (ln?.dataset.line) {
+      const at = cellTarget(ln)
+      const last = lastBox()
+      const extend = event.shiftKey && last && last.path === at.path && last.side === at.side
+      const start = extend ? Math.min(last.start, at.line) : at.line
+      const end = extend ? Math.max(last.line, at.line) : at.line
+      if (extend) composers = composers.filter(c => c !== last)
+      const carry = extend ? last.text : undefined
+      openComposer({ ...at, start, line: end, text: carry })
+      return
+    }
+  }
+  const head = t.closest('.file-head')
+  const headToggle =
+    head && !t.closest('button, label, input, a') && window.getSelection()?.isCollapsed !== false ? head.querySelector('[data-collapse]') : null
+  const el = headToggle ?? t.closest('[data-uncommitted],[data-branch],[data-nav],[data-format],[data-act],[data-show],[data-expand],[data-collapse],[data-copy],[data-file-comment],[data-goto],[data-edit],[data-remove],[data-jump],[data-describe-edit],[data-send-now],[data-remove-at],[data-thread-act],[data-commit],[data-version]')
+  if (!t.closest('#submit') && !t.closest('[data-act="review"]')) $('#submit').hidden = true
+  if (!el) return
+  const d = el.dataset
+  if (d.threadAct) return threadAct(el)
+  if (d.commit !== undefined) return showCommit(d.commit)
+  if (d.version) return showVersion(Number(d.version))
+  if (d.branch !== undefined && !el.classList.contains('trunk')) select(d.branch)
+  if (d.nav) navigate(Number(d.nav))
+  if (d.format) setPref('format', d.format)
+  if (d.uncommitted) setPref('uncommitted', d.uncommitted)
+  if (d.show) {
+    shownHeavy.add(d.show)
+    rerenderFile(d.show)
+  }
+  if (d.expand !== undefined) expand(el.closest('.file').dataset.file, d.expand)
+  if (d.collapse) {
+    const file = files.find(f => f.path === d.collapse)
+    if (!file) return
+    const wasClosed = isCollapsed(file)
+    if (event.altKey) {
+      collapsed = new Set(wasClosed ? files.filter(isViewed).map(f => `open:${f.path}`) : files.map(f => f.path))
+      renderAll()
+      scrollToFile(file.path)
+      return
+    }
+    collapsed.delete(file.path)
+    collapsed.delete(`open:${file.path}`)
+    if (!wasClosed) collapsed.add(file.path)
+    else if (isViewed(file)) collapsed.add(`open:${file.path}`)
+    rerenderFile(file.path)
+    if (!wasClosed && cardOf(file.path).getBoundingClientRect().top < 0) scrollToFile(file.path)
+    renderHeader()
+  }
+  if (d.copy) {
+    copyText(d.copy).then(
+      () => showTip(el, 'Copied to clipboard'),
+      () => showTip(el, "Couldn't copy"),
+    )
+  }
+  if (d.fileComment) {
+    const file = files.find(f => f.path === d.fileComment)
+    if (file && isCollapsed(file)) {
+      collapsed.delete(file.path)
+      if (isViewed(file)) collapsed.add(`open:${file.path}`)
+    }
+    openComposer({ path: d.fileComment, kind: 'file' })
+  }
+  if (d.goto) {
+    const file = files.find(f => f.path === d.goto)
+    if (file && isCollapsed(file)) {
+      collapsed.delete(file.path)
+      if (isViewed(file)) collapsed.add(`open:${file.path}`)
+      rerenderFile(file.path)
+    }
+    scrollToFile(d.goto)
+  }
+  if (d.edit) {
+    const comment = comments[Number(d.edit)]
+    if (comment) openComposer(comment)
+  }
+  if (d.remove) {
+    const [comment] = comments.splice(Number(d.remove), 1)
+    persistComments()
+    if (comment) rerenderFile(comment.path)
+    renderHeader()
+    renderCommentViews()
+    renderDescriptionThreads()
+  }
+  if (d.removeAt !== undefined) {
+    const target = jumps[Number(d.removeAt)]
+    if (!target) return
+    if (target.branch === selected) {
+      comments.splice(target.index, 1)
+      persistComments()
+    } else {
+      const list = stored(`comments:${target.branch}`, [])
+      list.splice(target.index, 1)
+      store(`comments:${target.branch}`, list.length ? list : undefined)
+    }
+    renderAll()
+    return
+  }
+  if (d.jump) {
+    const target = jumps[Number(d.jump)]
+    $('#submit').hidden = true
+    $('#comments-panel').hidden = true
+    if (target) jumpTo(target)
+  }
+  if (d.act === 'versions-reset') {
+    versionsOpen = false
+    return pickVersions(0, current?.versions?.at(-1)?.number)
+  }
+  if (d.act === 'versions') {
+    versionsOpen = !versionsOpen
+    return renderHeader()
+  }
+  if (d.act === 'comments') {
+    renderCommentViews()
+    $('#comments-panel').hidden = !$('#comments-panel').hidden
+  }
+  if (d.act === 'close-comments') $('#comments-panel').hidden = true
+  if (d.act === 'comments-tab' || d.act === 'gh-filter') {
+    if (d.act === 'comments-tab') commentsTab = d.tab
+    else ghFilter = d.filter
+    renderCommentViews()
+  }
+  if (d.act === 'pr-ready') setReady(el)
+  if (d.act === 'rerequest') updateReviewers(Number(d.number), [d.name], [])
+  if (d.act === 'reviewers' || d.act === 'labels') {
+    if (picker) closePicker()
+    else if (d.act === 'labels') openLabelPicker(el)
+    else openPicker(el)
+  }
+  if (d.act === 'describe') openDescribe(el.dataset.quote ?? descriptionSelection())
+  if (d.act === 'describe-save') saveDescribe()
+  if (d.act === 'describe-send' && $('#description .composer textarea')?.value.trim()) {
+    saveDescribe()
+    const index = comments.length - 1
+    sendNow(comments[index], document.querySelector(`[data-send-now="${index}"]`) ?? el)
+  }
+  if (d.act === 'describe-cancel') {
+    describing = null
+    renderDescriptionThreads()
+    saveDraft()
+  }
+  if (d.describeEdit !== undefined) openDescribe('', Number(d.describeEdit))
+  if (d.act === 'compare-message') {
+    prefs.compareMessage = !prefs.compareMessage
+    store('compareMessage', prefs.compareMessage)
+    renderDescription()
+  }
+  if (d.act === 'toggle-description') {
+    descriptionOpen = !descriptionOpen
+    renderDescription()
+  }
+  if (d.act === 'send-now') sendComposerNow(el, composerFor(el))
+  if (d.sendNow !== undefined) {
+    const comment = comments[Number(d.sendNow)]
+    if (comment) sendNow(comment, el)
+  }
+  if (d.act === 'save') saveComposer(composerFor(el))
+  if (d.act === 'cancel') closeComposer(composerFor(el))
+  if (d.act === 'suggest') insertSuggestion(composerFor(el), el.closest('.composer')?.querySelector('textarea'))
+  if (d.act === 'collapse-all' && shownChangePaths()) {
+    const paths = shownChangePaths()
+    const close = !paths.every(p => closedChanges.has(p))
+    for (const path of paths) close ? closedChanges.add(path) : closedChanges.delete(path)
+    syncChanges()
+  } else if (d.act === 'collapse-all') {
+    const allClosed = files.every(isCollapsed)
+    collapsed = new Set(allClosed ? files.filter(isViewed).map(f => `open:${f.path}`) : files.map(f => f.path))
+    renderAll()
+  }
+  if (d.act === 'review') {
+    renderCommentViews()
+    // GitHub refuses approving or requesting changes on your own PR
+    const own = !!selectedRow()?.pr?.viewerDidAuthor
+    for (const input of document.querySelectorAll('#submit [name="event"]')) input.disabled = own && input.value !== 'COMMENT'
+    if (own) document.querySelector('#submit [name="event"][value="COMMENT"]').checked = true
+    $('#submit').hidden = !$('#submit').hidden
+    if (!$('#submit').hidden) $('#summary').focus()
+  }
+  if (d.act === 'send') sendReview()
+  if (d.act === 'discard') {
+    clearComments()
+    $('#submit').hidden = true
+  }
+})
+
+let drag = null
+
+const cellTarget = cell => ({ path: cell.dataset.path, side: cell.dataset.side, line: Number(cell.dataset.line) })
+
+function paintDrag() {
+  const from = Math.min(drag.start, drag.end)
+  const to = Math.max(drag.start, drag.end)
+  for (const cell of document.querySelectorAll('#diff td.ln[data-line]')) {
+    const at = cellTarget(cell)
+    cell.classList.toggle('in-range', at.path === drag.path && at.side === drag.side && from <= at.line && at.line <= to)
+  }
+}
+
+document.addEventListener('mousedown', event => {
+  const describe = event.target.closest('[data-act="describe"]')
+  if (describe) describe.dataset.quote = descriptionSelection()
+  const cell = event.button === 0 && event.target.closest('#diff td.ln[data-line]')
+  if (!cell) return
+  event.preventDefault()
+  const at = cellTarget(cell)
+  const last = lastBox()
+  const extend = event.shiftKey && last && last.path === at.path && last.side === at.side
+  if (extend) composers = composers.filter(c => c !== last)
+  drag = { path: at.path, side: at.side, start: extend ? last.start : at.line, end: at.line, text: extend ? last.text : undefined }
+  document.body.classList.add('selecting')
+  paintDrag()
+})
+
+document.addEventListener('mouseover', event => {
+  if (!drag) return
+  const row = event.target.closest('#diff tr')
+  const cell = [...(row?.querySelectorAll('td.ln[data-line]') ?? [])].find(
+    c => c.dataset.path === drag.path && c.dataset.side === drag.side,
+  )
+  if (!cell) return
+  const at = cellTarget(cell)
+  if (at.path !== drag.path || at.side !== drag.side || at.line === drag.end) return
+  drag.end = at.line
+  paintDrag()
+})
+
+document.addEventListener('mouseup', () => {
+  if (!drag) return
+  const { path, side, start, end, text } = drag
+  drag = null
+  document.body.classList.remove('selecting')
+  openComposer({ path, side, start: Math.min(start, end), line: Math.max(start, end), text })
+})
+
+document.addEventListener('change', event => {
+  const t = event.target
+  if (t.dataset.versionPick) {
+    const n = Number(t.value)
+    const view = versionView ?? { from: prefs.compare === 'trunk' ? -1 : 0, to: current.versions.at(-1)?.number }
+    if (t.dataset.versionPick === 'to') return pickVersions(view.from < 0 && n !== view.to ? 0 : Math.min(view.from, n - 1), n)
+    return pickVersions(n, view.to)
+  }
+  if (t.dataset.viewed) {
+    const file = files.find(f => f.path === t.dataset.viewed)
+    if (!file) return
+    store(viewedKey(file), t.checked)
+    syncViewed(file.path, t.checked)
+    collapsed.delete(file.path)
+    collapsed.delete(`open:${file.path}`)
+    rerenderFile(file.path)
+    renderSidebar()
+    renderHeader()
+    if (t.checked && cardOf(file.path).getBoundingClientRect().top < $('#header').offsetHeight) scrollToFile(file.path)
+  }
+  if (t.dataset.toggle === 'whitespace') setPref('whitespace', !t.checked)
+})
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && versionsOpen) {
+    versionsOpen = false
+    return renderHeader()
+  }
+  if (event.target.closest('#picker input')) {
+    if (event.key === 'Escape') closePicker()
+    return
+  }
+  if (event.key === 'Enter' && event.shiftKey && (event.metaKey || event.ctrlKey) && event.target.closest('.composer textarea')) {
+    event.preventDefault()
+    event.target.closest('.composer').querySelector('[data-act="send-now"], [data-act="describe-send"], [data-thread-act="note-reply"]')?.click()
+    return
+  }
+  if (event.target.closest('#description .composer textarea')) {
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) saveDescribe()
+    if (event.key === 'Escape') {
+      describing = null
+      renderDescriptionThreads()
+      saveDraft()
+    }
+    return
+  }
+  const noteArea = event.target.closest('.thread-note textarea')
+  if (noteArea) {
+    const id = noteArea.closest('.thread-note').dataset.thread
+    const act = event.key === 'Escape' ? 'note-cancel' : event.key === 'Enter' && (event.metaKey || event.ctrlKey) ? 'note-add' : ''
+    if (act) threadAct({ dataset: { thread: id, threadAct: act } })
+    return
+  }
+  if (event.target.closest('.composer textarea')) {
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) saveComposer(composerFor(event.target))
+    if (event.key === 'Escape') closeComposer(composerFor(event.target))
+    return
+  }
+  if (event.target.matches('[data-draft]')) {
+    const box = event.target.closest('[data-draft-box]')
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault()
+      box?.querySelector('.btn.primary')?.click()
+    }
+    if (event.key === 'Escape') box?.querySelector('[data-pr-act$="cancel"]')?.click()
+    return
+  }
+  if (event.target.closest('textarea, input')) {
+    if (event.target.id === 'summary' && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) sendReview()
+    if (event.key === 'Escape') $('#submit').hidden = true
+    return
+  }
+  if (event.key === 'Escape') {
+    $('#submit').hidden = true
+    closePicker()
+  }
+  if (event.key === '[') navigate(-1)
+  if (event.key === ']') navigate(1)
+})
+
+document.addEventListener('input', event => {
+  const area = event.target
+  if (area.id === 'summary') saveDraft()
+  if (area.closest?.('.thread-note')) {
+    const note = noteAt(area.closest('.thread-note').dataset.thread)
+    if (note) note.text = area.value
+    saveDraft()
+  } else if (area.closest?.('#description .composer') && describing) {
+    describing.text = area.value
+    saveDraft()
+  } else if (composerFor(area)) {
+    composerFor(area).text = area.value
+    saveDraft()
+  }
+  if (event.target.closest('#picker input') && picker) searchPicker(event.target.value.trim())
+})
+
+window.addEventListener('resize', () => document.documentElement.style.setProperty('--header-height', `${$('#header').offsetHeight}px`))
+
+let deferred = null
+
+const isTyping = () =>
+  !!(composers.length || threadNotes.length || describing || document.activeElement?.matches('textarea, input:not([type=checkbox])'))
+
+function flushState() {
+  if (!deferred || (renderedKey && isTyping())) return
+  const { restarted, threadsWere } = deferred
+  deferred = null
+  const threadsChanged = JSON.stringify(selectedRow()?.pr?.threads) !== threadsWere
+  loadDiff(restarted).then(() => threadsChanged && !restarted && renderAll())
+}
+
+// change views come from cached HTML, so collapsed files are re-applied whenever they are drawn
+const shownChangePaths = () => (commitView || versionView ? [...document.querySelectorAll('#commit-view [data-changes-file]')].map(d => d.dataset.changesFile) : null)
+function syncChanges() {
+  document.querySelectorAll('[data-changes-file]').forEach(d => (d.open = !closedChanges.has(d.dataset.changesFile)))
+  const paths = shownChangePaths()
+  const button = document.querySelector('[data-act="collapse-all"]')
+  const label = paths?.length && paths.every(p => closedChanges.has(p)) ? 'Expand all' : 'Collapse all'
+  if (paths && button && button.textContent !== label) button.textContent = label
+}
+new MutationObserver(syncChanges).observe(document.body, { childList: true, subtree: true })
+document.addEventListener('click', event => {
+  const block = event.target.closest('summary.changes-file')?.parentElement
+  if (!block) return
+  event.preventDefault()
+  const path = block.dataset.changesFile
+  if (!closedChanges.delete(path)) closedChanges.add(path)
+  syncChanges()
+})
+
+document.addEventListener('focusin', event => {
+  const field = event.target.closest?.('.reply-field input[data-note-field]')
+  if (field) threadAct({ dataset: { thread: field.dataset.noteField, threadAct: 'add' } })
+})
+
+document.addEventListener('focusout', () => setTimeout(flushState, 0))
+setInterval(flushState, 1000)
+
+async function poll() {
+  for (;;) {
+    try {
+      const next = await api(`/state?v=${state.version}`)
+      $('#connection').className = 'connection'
+      $('#connection').title = 'Connected to the local review server: this page updates live'
+      $('#offline-alert').hidden = true
+      if (next.version === state.version) continue
+      const restarted = next.version < state.version
+      const threadsWere = JSON.stringify(selectedRow()?.pr?.threads)
+      state = { ...next, rows: next.rows ?? [] }
+      if (!state.rows.some(r => r.branch === selected && !r.isTrunk)) {
+        const fallback = state.rows.find(r => r.isCurrent && !r.isTrunk) ?? stackRows()[0]
+        selected = ''
+        if (fallback) select(fallback.branch)
+      }
+      renderStack()
+      if (!stackRows().length) $('#notice').textContent = serverNotice() || 'Loading the stack…'
+      deferred = { restarted: restarted || !!deferred?.restarted, threadsWere: deferred?.threadsWere ?? threadsWere }
+      flushState()
+    } catch {
+      $('#connection').className = 'connection offline'
+      $('#connection').title = 'The local review server is not running: start it with stack-review'
+      $('#offline-alert').hidden = false
+      await new Promise(resolve => setTimeout(resolve, 3000))
+    }
+  }
+}
+
+// segmented controls are radio groups: only the checked button is tabbable, arrow keys move and select
+function radio(on) {
+  return `role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}"`
+}
+document.addEventListener('keydown', event => {
+  const button = event.target.closest?.('[role=radiogroup] > [role=radio]')
+  const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key]
+  if (!button || !step) return
+  event.preventDefault()
+  const group = [...button.parentElement.querySelectorAll(':scope > [role=radio]')]
+  const next = group[(group.indexOf(button) + step + group.length) % group.length]
+  // the click re-renders the group, so focus the new copy of the button afterwards
+  const key = [...next.attributes].filter(a => a.name.startsWith('data-')).map(a => `[${a.name}="${CSS.escape(a.value)}"]`).join('')
+  next.click()
+  requestAnimationFrame(() => document.querySelector(`[role=radiogroup] > [role=radio]${key}`)?.focus())
+})
+
+const SIDEBAR_DEFAULT = 300
+const sidebarWidth = width => {
+  const clamped = Math.round(Math.min(Math.max(width, 200), Math.max(200, Math.min(700, innerWidth - 400))))
+  document.body.style.setProperty('--sidebar-width', `${clamped}px`)
+  $('#sidebar-resize').setAttribute('aria-valuenow', clamped)
+  return clamped
+}
+sidebarWidth(stored('sidebarWidth', SIDEBAR_DEFAULT))
+const saveSidebarWidth = width => store('sidebarWidth', width === SIDEBAR_DEFAULT ? undefined : width)
+$('#sidebar-resize').addEventListener('pointerdown', event => {
+  const handle = event.currentTarget
+  handle.setPointerCapture(event.pointerId)
+  handle.classList.add('dragging')
+  document.body.classList.add('resizing')
+  let width = $('#sidebar').getBoundingClientRect().width
+  const move = e => (width = sidebarWidth(e.clientX))
+  handle.addEventListener('pointermove', move)
+  handle.addEventListener(
+    'lostpointercapture',
+    () => {
+      handle.removeEventListener('pointermove', move)
+      handle.classList.remove('dragging')
+      document.body.classList.remove('resizing')
+      saveSidebarWidth(width)
+    },
+    { once: true },
+  )
+})
+$('#sidebar-resize').addEventListener('dblclick', () => saveSidebarWidth(sidebarWidth(SIDEBAR_DEFAULT)))
+$('#sidebar-resize').addEventListener('keydown', event => {
+  const step = { ArrowLeft: -16, ArrowRight: 16 }[event.key]
+  if (!step) return
+  event.preventDefault()
+  saveSidebarWidth(sidebarWidth($('#sidebar').getBoundingClientRect().width + step))
+})
+
+comments = stored(`comments:${selected}`, [])
+restoreDraft()
+$('#back').href = `/?t=${encodeURIComponent(token)}`
+poll()
+
+/* beyond the diff: conversation, editing comments and the PR, checks, merging */
+
+
+const typingIn = el => el.contains(document.activeElement) && document.activeElement.matches('textarea, input')
+
+function findComment(id) {
+  const timeline = selectedRow()?.pr?.timeline?.find(c => c.id === id)
+  if (timeline) return { comment: timeline }
+  for (const thread of threadList()) {
+    const comment = thread.comments.find(c => c.id === id)
+    if (comment) return { comment, thread }
+  }
+  return {}
+}
+
+function draftField(key, placeholder, initial = '', tag = 'textarea') {
+  if (!drafts.has(key)) drafts.set(key, initial)
+  return tag === 'input'
+    ? `<input type="text" data-draft="${esc(key)}" placeholder="${esc(placeholder)}" value="${esc(drafts.get(key))}">`
+    : `<textarea data-draft="${esc(key)}" placeholder="${esc(placeholder)}">${esc(drafts.get(key))}</textarea>`
+}
+
+const commentButtons = (kind, c) =>
+  (c.canEdit && editing?.id !== c.id ? `<button class="btn invisible" data-pr-act="edit" data-id="${esc(c.id)}">Edit</button>` : '') +
+  (c.canDelete ? `<button class="btn invisible" data-pr-act="delete" data-kind="${kind}" data-id="${esc(c.id)}" title="Delete this comment on GitHub">Delete</button>` : '')
+
+const editBox = (kind, c) =>
+  `<div class="edit-box" data-draft-box>${draftField(`edit:${c.id}`, 'Comment', c.body)}<div class="actions"><span class="error" role="alert"></span>
+    <button class="btn" data-pr-act="edit-cancel" data-id="${esc(c.id)}">Cancel</button>
+    <button class="btn primary" data-pr-act="edit-save" data-kind="${kind}" data-id="${esc(c.id)}">Save${SAVE_KEY}</button></div></div>`
+
+function showError(button, result) {
+  const message = result ? (result.message ?? 'GitHub refused the change') : 'The review server did not answer'
+  const slot = button.closest('[data-draft-box], #merge, #checks-section')?.querySelector('.error')
+  if (slot) slot.textContent = message
+  else showTip(button, message)
+}
+
+async function prAction(button, body, busy) {
+  const label = button.innerHTML
+  button.disabled = true
+  button.textContent = busy
+  const result = await runAction(body).catch(() => null)
+  button.disabled = false
+  button.innerHTML = label
+  if (!result?.ok) showError(button, result)
+  return result?.ok ? result : null
+}
+
+/* conversation */
+
+const REVIEW_BADGES = { APPROVED: ['sent', 'Approved'], CHANGES_REQUESTED: ['changes', 'Requested changes'], COMMENTED: ['', 'Reviewed'], DISMISSED: ['', 'Dismissed'] }
+
+function timelineItem(c) {
+  const [cls, label] = c.kind === 'review' ? (REVIEW_BADGES[c.state] ?? ['', 'Reviewed']) : ['', '']
+  const body = editing?.id === c.id ? editBox(c.kind, c) : c.bodyHtml?.trim() ? `<div class="markdown">${cleanHtml(c.bodyHtml)}</div>` : ''
+  return `<div class="comment gh timeline-item">
+    <div class="comment-head">${avatar({ avatarUrl: c.avatar })}<strong>${esc(c.author)}</strong>${label ? `<span class="badge ${cls}">${label}</span>` : ''}${ghBadge(c.url)}<span>${esc(
+      timeAgo(Date.parse(c.createdAt)),
+    )}</span><span class="spacer"></span><span class="head-actions">${commentButtons(c.kind, c)}</span></div>
+    ${body ? `<div class="gh-thread"><div class="gh-comment">${body}</div></div>` : ''}</div>`
+}
+
+function renderTimeline() {
+  const section = $('#timeline')
+  const pr = selectedRow()?.pr
+  section.hidden = !pr
+  // re-rendering under the caret would lose it; the next render picks the change up
+  if (!pr || typingIn(section)) return
+  const items = pr.timeline ?? []
+  const shown = timelineOpen ? items : items.slice(-3)
+  const earlier = items.length - shown.length
+  section.innerHTML = `<div class="timeline-head"><strong>Conversation</strong><span class="muted">${items.length || 'No comments yet'}</span></div>
+    ${earlier ? `<button class="btn invisible timeline-more" data-pr-act="timeline-all">Show ${earlier} earlier</button>` : ''}
+    ${shown.map(timelineItem).join('')}
+    <div class="timeline-new" data-draft-box>${draftField(`new:${pr.number}`, 'Leave a comment on this PR')}
+      <div class="actions"><span class="error" role="alert"></span><button class="btn primary" data-pr-act="comment-add">Comment${SAVE_KEY}</button></div></div>`
+}
+
+async function addComment(button) {
+  const pr = selectedRow()?.pr
+  const key = `new:${pr.number}`
+  const body = (drafts.get(key) ?? '').trim()
+  if (!body) return button.closest('[data-draft-box]').querySelector('textarea').focus()
+  const result = await prAction(button, { type: 'comment-add', number: pr.number, body }, 'Posting…')
+  if (!result) return
+  if (result.data?.comment) (pr.timeline ??= []).push(result.data.comment)
+  drafts.delete(key)
+  document.activeElement?.blur()
+  renderTimeline()
+}
+
+function startEditing(id) {
+  const { comment, thread } = findComment(id)
+  if (!comment) return
+  editing = { id }
+  thread ? refreshThread(thread) : renderTimeline()
+  document.querySelector(`[data-draft="edit:${CSS.escape(id)}"]`)?.focus()
+}
+
+function stopEditing(id, thread) {
+  drafts.delete(`edit:${id}`)
+  editing = null
+  document.activeElement?.blur()
+  thread ? refreshThread(thread) : renderTimeline()
+}
+
+async function saveEdit(button) {
+  const { id, kind } = button.dataset
+  const { comment, thread } = findComment(id)
+  const body = (drafts.get(`edit:${id}`) ?? '').trim()
+  if (!comment || !body) return
+  const result = await prAction(button, { type: 'comment-edit', kind, commentId: id, body }, 'Saving…')
+  if (!result) return
+  comment.body = body
+  comment.bodyHtml = result.data?.bodyHtml || comment.bodyHtml
+  stopEditing(id, thread)
+}
+
+async function deleteComment(button) {
+  const { id, kind } = button.dataset
+  if (!confirm('Delete this comment on GitHub? This cannot be undone.')) return
+  const result = await prAction(button, { type: 'comment-delete', kind, commentId: id }, 'Deleting…')
+  if (!result) return
+  const { thread } = findComment(id)
+  const pr = selectedRow()?.pr
+  if (thread) {
+    thread.comments = thread.comments.filter(c => c.id !== id)
+    // GitHub drops a thread with its last comment
+    if (!thread.comments.length) threadList().splice(threadList().indexOf(thread), 1)
+    refreshThread(thread)
+  } else if (pr) {
+    pr.timeline = (pr.timeline ?? []).filter(c => c.id !== id)
+    renderTimeline()
+  }
+}
+
+/* title and description */
+
+const prEditor = pr =>
+  `<div class="pr-editor" data-draft-box>${draftField(`title:${pr.number}`, 'Title', pr.title, 'input')}${draftField(`body:${pr.number}`, 'Description (Markdown)', pr.body ?? '')}
+    <div class="actions"><span class="error" role="alert"></span><button class="btn" data-pr-act="pr-edit-cancel">Cancel</button><button class="btn primary" data-pr-act="pr-edit-save">Save${SAVE_KEY}</button></div></div>`
+
+function closePrEditor() {
+  const pr = selectedRow()?.pr
+  if (pr) for (const key of [`title:${pr.number}`, `body:${pr.number}`]) drafts.delete(key)
+  editing = null
+  document.activeElement?.blur()
+  renderHeader()
+}
+
+async function savePrEdit(button) {
+  const pr = selectedRow()?.pr
+  const title = (drafts.get(`title:${pr.number}`) ?? '').trim()
+  const body = drafts.get(`body:${pr.number}`) ?? ''
+  const result = await prAction(button, { type: 'pr-edit', number: pr.number, title, body }, 'Saving…')
+  if (!result) return
+  // GitHub renders the Markdown; plain text stands in until the refresh brings it
+  Object.assign(pr, { title, body, bodyHtml: body.trim() ? `<p>${esc(body).replaceAll('\n', '<br>')}</p>` : '' })
+  closePrEditor()
+}
+
+/* checks */
+
+const CHECK_MARKS = { pass: '✓', fail: '✗', pending: '●', skip: '–' }
+const CHECK_ORDER = { fail: 0, pending: 1, pass: 2, skip: 3 }
+const httpUrl = url => (/^https?:\/\//i.test(url ?? '') ? url : '')
+
+function renderChecks() {
+  const checks = selectedRow()?.pr?.checks ?? []
+  $('#checks-section').hidden = !checks.length
+  if (!checks.length) return
+  const count = s => checks.filter(c => c.state === s).length
+  $('#checks-summary').textContent = [count('fail') && `${count('fail')} failing`, count('pending') && `${count('pending')} running`, count('pass') && `${count('pass')} passed`]
+    .filter(Boolean)
+    .join(' · ')
+  const rows = [...checks]
+    .sort((a, b) => CHECK_ORDER[a.state] - CHECK_ORDER[b.state] || a.name.localeCompare(b.name))
+    .map(c => {
+      const url = httpUrl(c.url)
+      const inner = `<span class="check-mark">${CHECK_MARKS[c.state]}</span><span class="check-name">${esc(c.name)}</span>${c.required ? '<span class="check-req">Required</span>' : ''}`
+      const title = esc(c.description || c.name)
+      return url ? `<a class="check-item ${c.state}" href="${esc(url)}" target="_blank" rel="noreferrer" title="${title}">${inner}</a>` : `<div class="check-item ${c.state}" title="${title}">${inner}</div>`
+    })
+  const rerun = checks.some(c => c.state === 'fail' && c.runId) ? '<div class="checks-foot"><button class="btn small" data-pr-act="rerun">Re-run failed</button><span class="error" role="alert"></span></div>' : ''
+  $('#checks').innerHTML = rows.join('') + rerun
+}
+
+/* merging */
+
+const MERGE_STATES = {
+  CLEAN: ['pass', 'Ready to merge'],
+  HAS_HOOKS: ['pass', 'Ready to merge'],
+  UNSTABLE: ['pending', 'Mergeable, but some checks fail'],
+  BEHIND: ['pending', 'Behind its base branch'],
+  BLOCKED: ['fail', 'Blocked: needs approvals or passing required checks'],
+  DIRTY: ['fail', 'Has merge conflicts'],
+  DRAFT: ['skip', 'Draft: mark it ready for review to merge'],
+  UNKNOWN: ['skip', 'GitHub is still checking whether it can merge'],
+}
+const METHOD_NAMES = { MERGE: 'Merge commit', SQUASH: 'Squash and merge', REBASE: 'Rebase and merge' }
+const MERGE_BUSY = { merge: 'Merging…', auto: 'Turning on…', 'auto-off': 'Turning off…', queue: 'Queueing…', dequeue: 'Removing…', 'update-branch': 'Updating…', close: 'Closing…', reopen: 'Reopening…' }
+const MERGE_DONE = { merge: 'Merged ✓', auto: 'Auto-merge on ✓', 'auto-off': 'Auto-merge off', queue: 'Added to the merge queue ✓', dequeue: 'Removed from the queue', 'update-branch': 'Branch updated ✓', close: 'Closed', reopen: 'Reopened ✓' }
+
+function mergeButton(pr) {
+  if (pr.state === 'CLOSED') return pr.can?.reopen ? '<button class="btn" data-pr-act="merge" data-how="reopen">Reopen</button>' : ''
+  if (pr.state !== 'OPEN') return ''
+  const [cls] = MERGE_STATES[pr.mergeState] ?? MERGE_STATES.UNKNOWN
+  const label = pr.inMergeQueue ? `Queued${pr.queuePosition ? ` #${pr.queuePosition}` : ''}` : pr.autoMerge ? 'Auto-merge on' : 'Merge'
+  return `<button class="btn merge-open ${cls}" data-pr-act="merge-open" title="${esc((MERGE_STATES[pr.mergeState] ?? MERGE_STATES.UNKNOWN)[1])}"><i class="merge-dot"></i>${label} ▾</button>`
+}
+
+function renderMergeBox() {
+  const box = $('#merge')
+  const pr = selectedRow()?.pr
+  if (box.hidden) return
+  if (pr?.state !== 'OPEN') return void (box.hidden = true)
+  const [cls, label] = MERGE_STATES[pr.mergeState] ?? MERGE_STATES.UNKNOWN
+  const methods = state.merge?.methods ?? []
+  if (!methods.includes(mergeMethod)) mergeMethod = state.merge?.preferred ?? methods[0] ?? ''
+  const count = s => (pr.checks ?? []).filter(c => c.state === s).length
+  const review = { APPROVED: 'Approved', CHANGES_REQUESTED: 'Changes requested', REVIEW_REQUIRED: 'Review required' }[pr.reviewDecision]
+  const facts = [review, count('fail') && `${count('fail')} failing check${count('fail') === 1 ? '' : 's'}`, count('pending') && `${count('pending')} running`].filter(Boolean)
+  const mergeable = pr.mergeable !== 'CONFLICTING' && !pr.isDraft
+  const ready = ['CLEAN', 'HAS_HOOKS', 'UNSTABLE'].includes(pr.mergeState)
+  const asAdmin = !ready && mergeable && pr.can?.mergeAsAdmin
+  let actions
+  if (pr.mergeQueue) {
+    actions = pr.inMergeQueue
+      ? '<button class="btn" data-pr-act="merge" data-how="dequeue">Remove from merge queue</button>'
+      : `<button class="btn primary" data-pr-act="merge" data-how="queue" ${mergeable ? '' : 'disabled'}>Add to merge queue</button>`
+  } else {
+    const picker =
+      methods.length > 1
+        ? `<div class="merge-methods" role="radiogroup" aria-label="Merge method">${methods
+            .map(m => `<label><input type="radio" name="merge-method" value="${m}" ${m === mergeMethod ? 'checked' : ''}>${METHOD_NAMES[m]}</label>`)
+            .join('')}</div>`
+        : `<div class="muted">${esc(METHOD_NAMES[mergeMethod] ?? '')}</div>`
+    const auto = pr.autoMerge
+      ? '<button class="btn" data-pr-act="merge" data-how="auto-off">Turn off auto-merge</button>'
+      : pr.can?.enableAutoMerge
+        ? `<button class="btn" data-pr-act="merge" data-how="auto">Merge when ready</button>${
+            pr.nativeStack ? '<label class="switch"><input type="checkbox" data-merge-stack checked>With the PRs below it in the stack</label>' : ''
+          }`
+        : ''
+    actions = `${picker}<div class="merge-buttons">${auto}<button class="btn${asAdmin ? ' danger' : ' primary'}" data-pr-act="merge" data-how="merge" ${ready || asAdmin ? '' : 'disabled'}>${
+      asAdmin ? 'Merge as admin, bypassing rules' : 'Merge now'
+    }</button></div>`
+  }
+  box.innerHTML = `<strong>Merge #${pr.number}</strong>
+    <div class="merge-status ${cls}"><i class="merge-dot"></i>${esc(label)}</div>
+    ${facts.length ? `<div class="muted">${esc(facts.join(' · '))}</div>` : ''}
+    ${pr.autoMerge ? `<div class="muted">Auto-merge (${esc(METHOD_NAMES[pr.autoMerge.method] ?? pr.autoMerge.method)}) turned on by ${esc(pr.autoMerge.by ?? 'someone')}</div>` : ''}
+    ${pr.mergeState === 'BEHIND' && pr.can?.updateBranch ? '<div><button class="btn" data-pr-act="merge" data-how="update-branch">Update branch</button></div>' : ''}
+    ${actions}
+    <div class="error" role="alert"></div>
+    ${pr.can?.close ? '<div class="merge-foot"><button class="btn invisible danger" data-pr-act="merge" data-how="close">Close pull request</button></div>' : ''}`
+}
+
+async function mergeAction(button) {
+  const pr = selectedRow()?.pr
+  const how = button.dataset.how
+  if (!pr) return
+  if (how === 'merge' && !confirm(`${METHOD_NAMES[mergeMethod] ?? 'Merge'}: #${pr.number} ${pr.title}?`)) return
+  if (how === 'close' && !confirm(`Close #${pr.number} without merging?`)) return
+  const includeStack = !!$('#merge [data-merge-stack]')?.checked
+  const result = await prAction(button, { type: 'pr-merge', number: pr.number, how, method: mergeMethod, includeStack }, MERGE_BUSY[how])
+  if (!result) return
+  $('#merge').hidden = true
+  showTip(document.querySelector('[data-pr-act="merge-open"]') ?? $('#header h1'), MERGE_DONE[how])
+}
+
+function syncViewed(path, viewed) {
+  const pr = selectedRow()?.pr
+  if (!pr || !ownDiff()) return
+  pr.viewed = viewed ? [...new Set([...(pr.viewed ?? []), path])] : (pr.viewed ?? []).filter(p => p !== path)
+  runAction({ type: 'file-viewed', number: pr.number, path, viewed }).catch(() => {})
+}
+
+document.addEventListener('click', event => {
+  const t = event.target
+  if (!t.closest('#merge') && !t.closest('[data-pr-act="merge-open"]')) $('#merge').hidden = true
+  const el = t.closest('[data-pr-act]')
+  if (!el || el.disabled) return
+  const act = el.dataset.prAct
+  if (act === 'merge-open') {
+    $('#merge').hidden = !$('#merge').hidden
+    return renderMergeBox()
+  }
+  if (act === 'merge') return mergeAction(el)
+  if (act === 'timeline-all') {
+    timelineOpen = true
+    return renderTimeline()
+  }
+  if (act === 'comment-add') return addComment(el)
+  if (act === 'edit') return startEditing(el.dataset.id)
+  if (act === 'edit-cancel') return stopEditing(el.dataset.id, findComment(el.dataset.id).thread)
+  if (act === 'edit-save') return saveEdit(el)
+  if (act === 'delete') return deleteComment(el)
+  if (act === 'pr-edit') {
+    editing = { id: `pr:${selectedRow()?.pr?.number}` }
+    renderHeader()
+    return document.querySelector('.pr-editor input')?.focus()
+  }
+  if (act === 'pr-edit-cancel') return closePrEditor()
+  if (act === 'pr-edit-save') return savePrEdit(el)
+  if (act === 'rerun') {
+    const pr = selectedRow()?.pr
+    if (pr) prAction(el, { type: 'checks-rerun', number: pr.number }, 'Starting…').then(ok => ok && showTip(el, 'Re-running the failed jobs ✓'))
+  }
+})
+document.addEventListener('change', event => {
+  if (event.target.name === 'merge-method') mergeMethod = event.target.value
+})
+document.addEventListener('input', event => {
+  if (event.target.dataset?.draft) drafts.set(event.target.dataset.draft, event.target.value)
+})
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !$('#merge').hidden) $('#merge').hidden = true
+})

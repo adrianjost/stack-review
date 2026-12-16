@@ -1,0 +1,72 @@
+# Stack Review
+
+A macOS app for reviewing GitHub pull requests and stacks (Graphite, GitHub's native stacks or plain branches on branches). It runs on your Mac, talks to GitHub through your `gh` login and keeps everything cached, so pages open instantly. No servers to run, no accounts besides GitHub.
+
+The diff view and stack graph come from [claude-graphite-stack-status](https://github.com/adrianjost/claude-graphite-stack-status), reworked for reviewing other people's code.
+
+## Install
+
+Needs `node` and `gh` (signed in with `gh auth login`); the app tells you if one is missing.
+
+```bash
+gh release download -R adrianjost/stack-review -p Stack-Review.zip -D /tmp/stack-review --clobber
+ditto -x -k /tmp/stack-review/Stack-Review.zip /Applications
+open "/Applications/Stack Review.app"
+```
+
+**Updates**: the app checks this repo's releases every hour. When there is a new one, the inbox shows **Update to x.y.z**; one click downloads it with `gh`, verifies it, swaps the app and restarts. **Stack Review → Check for Updates…** checks right away.
+
+## What it does
+
+**Inbox**
+- Sections are GitHub searches you can edit (**Edit sections**). Defaults: needs your review, returned to you, approved, waiting for reviewers, drafts, recently merged.
+- Each row shows the PR's place in its stack (`≡ 3/7`), unresolved threads, review state, CI, and a dot when it changed since you last opened it.
+- **Activity on your work**: unread GitHub notifications for mentions, comments, assignments and state changes on PRs you take part in.
+- Paste a PR link (GitHub or Graphite) or `owner/repo#123` into the filter and press Enter to open any PR.
+- The dock badge counts the first section plus unread activity.
+- Keys: `j`/`k`, `Enter`, `/` filter, `r` refresh.
+
+**Review**
+- The whole stack on the left: a PR whose base branch is another open PR's head branch sits on top of it, whatever tool made the stack.
+- Diffs split or unified, against the parent PR, the trunk or any earlier push the app has seen; per-commit views; whitespace toggle.
+- Comment on lines, ranges, files or the description, with suggested changes. Collect comments as a pending review and submit it as Comment, Approve or Request changes, or post a single comment right away.
+- Reply to, resolve and reopen threads. Edit and delete your own comments.
+- The conversation: comments and review summaries, with a box for new comments.
+- Edit the title and description, labels, reviewers (re-request a review), draft state.
+- Checks with their status and links to the logs; **Re-run failed** for GitHub Actions.
+- **Merge**: merge, squash or rebase (whatever the repo allows), merge queues, auto-merge (including the PRs below it in a GitHub stack), update the branch, close and reopen.
+- "Viewed" marks sync with GitHub's.
+
+**Windows**: ⌘-click a link to open it in a new window; ⌘⇧I goes to the inbox; links to GitHub and CI logs open in your browser.
+
+## Where things live
+
+| What | Where |
+| --- | --- |
+| Partial bare clones (file contents fetched on demand) | `~/Library/Caches/stack-review/repos/` |
+| Cached inbox and stack state | `~/Library/Caches/stack-review/state/` |
+| Section config, local auth token | `~/Library/Application Support/stack-review/` |
+| Server log | `~/Library/Logs/stack-review.log` |
+
+Deleting the cache folder is always safe.
+
+## Limits
+
+- Earlier versions of a PR are only the pushes the app saw (each fetch is kept in the clone's reflog).
+- Comments GitHub won't accept on a line (outside the diff's context) go into the review summary instead; the app says when it does this.
+- No image uploads, reactions, @-mention completion or Markdown preview in comments yet; links in the header open the PR on GitHub for those.
+- Viewed marks sync for the first 100 files of a PR. Repos with more than 1000 open PRs only scan the newest 1000 for stacks.
+- Apple silicon only.
+
+## Develop
+
+```bash
+npm install
+npm test
+npm start            # server + browser, without the app
+npm run app          # builds build/Stack Review.app and the release zip
+```
+
+Debugging the app: `STACK_REVIEW_OPEN='/review?repo=o/r&pr=1' "build/Stack Review.app/Contents/MacOS/Stack Review" --snapshot /tmp/shot.png` starts on that page and saves a screenshot; page errors go to stderr. Safari's Develop menu can inspect the app's pages.
+
+**Releasing**: bump `version` in `package.json`, commit, then push a tag `v<version>`. The release workflow tests, builds the app and publishes the GitHub release the app updates from.

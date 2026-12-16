@@ -1,0 +1,307 @@
+body.inbox-page {
+  grid-template-columns: 240px minmax(0, 1fr);
+}
+
+#nav {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: auto;
+  padding: 12px 8px;
+  background: var(--canvas);
+  border-right: 1px solid var(--border-muted);
+}
+
+.nav-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 8px 12px;
+  font-size: 16px;
+}
+
+.nav-head .muted {
+  font-size: 12px;
+}
+
+.nav-item {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 8px;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.nav-item:hover {
+  background: var(--selected);
+}
+
+#nav > .btn {
+  margin: 12px 0 0 0;
+}
+
+.inbox-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  background: var(--bg);
+}
+
+.inbox-bar input,
+.inbox-bar select,
+.editor-row input:not([type='checkbox']) {
+  height: 28px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+#filter {
+  width: min(420px, 50%);
+}
+
+#status {
+  font-size: 12px;
+}
+
+#problem {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+}
+
+.box {
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  scroll-margin-top: 56px;
+}
+
+.box > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.box:not(.closed) > header {
+  border-bottom: 1px solid var(--border-muted);
+}
+
+.chevron-icon {
+  display: inline-block;
+  width: 12px;
+  color: var(--muted);
+  transform: rotate(90deg);
+  transition: transform 80ms;
+}
+
+.box.closed .chevron-icon {
+  transform: none;
+}
+
+.box .error {
+  color: var(--del);
+  font-size: 12px;
+}
+
+.pr-row {
+  display: grid;
+  grid-template-columns: 8px 24px minmax(0, 1fr) auto 44px 44px 18px 18px 84px 36px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  color: var(--text);
+  border-top: 1px solid var(--border-muted);
+}
+
+.pr-row:first-child {
+  border-top: 0;
+}
+
+.pr-row:hover,
+.pr-row.focused {
+  background: var(--selected);
+  text-decoration: none;
+}
+
+.pr-row.focused {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.pr-row.activity {
+  grid-template-columns: 8px auto minmax(0, 1fr) 36px 28px;
+}
+
+.pr-row .unread-dot {
+  background: transparent;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.pr-row.unread .unread-dot,
+.pr-row.activity .unread-dot {
+  background: var(--accent);
+}
+
+.pr-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pr-title,
+.pr-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-row.unread .pr-title {
+  font-weight: 600;
+}
+
+.pr-meta {
+  font-size: 12px;
+}
+
+.re-review {
+  color: var(--warn);
+}
+
+.pr-tags {
+  display: flex;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.pr-tags .label {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.label.more {
+  border: 1px solid var(--border);
+}
+
+.badge.merged {
+  color: #8250df;
+  border-color: currentColor;
+}
+
+.badge.closed {
+  color: var(--del);
+  border-color: currentColor;
+}
+
+.badge.reason {
+  min-width: 96px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.pr-stack,
+.pr-threads,
+.pr-time {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.stack-icon {
+  margin-right: 3px;
+}
+
+.pr-time {
+  text-align: right;
+}
+
+.pr-row .stat {
+  font-size: 12px;
+  text-align: right;
+}
+
+.mark {
+  font-weight: 700;
+}
+
+.mark.ok {
+  color: var(--add);
+}
+
+.mark.bad {
+  color: var(--del);
+}
+
+.mark.wait {
+  color: var(--warn);
+}
+
+.box .more {
+  padding: 8px 12px;
+  font-size: 12px;
+  border-top: 1px solid var(--border-muted);
+}
+
+#editor {
+  width: min(900px, 92vw);
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+#editor::backdrop {
+  background: rgba(0, 0, 0, 0.4);
+}
+
+#editor h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.editor-row {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr) auto 28px;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+}
+
+.editor-row label {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.editor-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 16px;
+}
+
+.editor-actions .error {
+  color: var(--del);
+  font-size: 12px;
+}

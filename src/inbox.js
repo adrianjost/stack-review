@@ -1,0 +1,346 @@
+const token = new URLSearchParams(location.search).get('t') ?? ''
+const $ = selector => document.querySelector(selector)
+const esc = text =>
+  String(text ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch])
+const api = (path, init) =>
+  fetch(`${path}${path.includes('?') ? '&' : '?'}t=${encodeURIComponent(token)}`, init).then(res => {
+    if (!res.ok) throw new Error(`${res.status}`)
+    return res.json()
+  })
+const post = (path, body) => api(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive: true })
+const stored = (key, fallback) => {
+  try {
+    const value = localStorage.getItem(key)
+    return value === null ? fallback : JSON.parse(value)
+  } catch {
+    return fallback
+  }
+}
+const store = (key, value) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {}
+}
+
+let data = { version: -1 }
+let collapsed = new Set(stored('inbox-collapsed', []))
+let repoFilter = stored('inbox-repo', '')
+let focusKey = ''
+// items updated before the first visit count as seen, so day one doesn't start with everything unread
+const seenSince = stored('inbox-seen-since', null) ?? (store('inbox-seen-since', Date.now()), Date.now())
+
+const parsePr = text => {
+  const m = text.match(/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/) ?? text.match(/graphite\.(?:com|dev)\/github\/pr\/([\w.-]+\/[\w.-]+)\/(\d+)/) ?? text.match(/^([\w.-]+\/[\w.-]+)#(\d+)$/)
+  return m && { repo: m[1], number: Number(m[2]) }
+}
+const reviewUrl = (repo, number) => `/review?repo=${encodeURIComponent(repo)}&pr=${number}&t=${encodeURIComponent(token)}`
+const keyOf = item => `${item.repo}#${item.number}`
+const isUnread = item => Date.parse(item.updatedAt) > Math.max(seenSince, stored(`seen:${keyOf(item)}`, 0))
+
+function ago(at) {
+  const minutes = Math.round((Date.now() - at) / 60_000)
+  if (minutes < 1) return 'now'
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `${hours}h`
+  const days = Math.round(hours / 24)
+  return days < 30 ? `${days}d` : new Date(at).toLocaleDateString()
+}
+
+function labelInk(color) {
+  const [r, g, b] = [0, 2, 4].map(i => Number.parseInt(color.slice(i, i + 2), 16))
+  return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#1f2328' : '#ffffff'
+}
+
+const avatar = url => (/^https:\/\/([a-z0-9-]+\.)*githubusercontent\.com\//.test(url ?? '') ? `<img class="avatar" src="${esc(url)}" alt="">` : '<span class="avatar"></span>')
+
+const CI = {
+  SUCCESS: ['ok', '✓', 'Checks passed'],
+  FAILURE: ['bad', '✕', 'Checks failed'],
+  ERROR: ['bad', '✕', 'Checks errored'],
+  PENDING: ['wait', '●', 'Checks running'],
+  EXPECTED: ['wait', '●', 'Checks expected'],
+}
+const DECISION = {
+  APPROVED: ['ok', '✓', 'Approved'],
+  CHANGES_REQUESTED: ['bad', '±', 'Changes requested'],
+  REVIEW_REQUIRED: ['wait', '○', 'Review required'],
+}
+const REASONS = {
+  author: 'Your PR',
+  comment: 'Comment',
+  mention: 'Mention',
+  team_mention: 'Team mention',
+  review_requested: 'Review requested',
+  state_change: 'State change',
+  assign: 'Assigned',
+  manual: 'Subscribed',
+  subscribed: 'Subscribed',
+}
+const icon = ([kind, mark, title]) => `<span class="mark ${kind}" title="${title}">${mark}</span>`
+
+function matches(item) {
+  if (repoFilter && item.repo !== repoFilter) return false
+  const query = $('#filter').value.trim().toLowerCase()
+  return !query || [item.title, item.author, item.headRefName, `#${item.number}`].some(text => (text ?? '').toLowerCase().includes(query))
+}
+
+function prRow(item) {
+  const viewer = data.viewer?.login
+  const reReview = item.requested.includes(viewer) && item.reviews.some(r => r.login === viewer)
+  const labels = item.labels
+    .slice(0, 2)
+    .map(l => `<span class="label" data-color="${/^[0-9a-f]{6}$/i.test(l.color) ? l.color : '8b949e'}" title="${esc(l.description ?? l.name)}">${esc(l.name)}</span>`)
+    .join('')
+  const more = item.labels.length > 2 ? `<span class="label more" title="${esc(item.labels.slice(2).map(l => l.name).join(', '))}">+${item.labels.length - 2}</span>` : ''
+  const state =
+    item.state === 'MERGED' ? '<span class="badge merged">Merged</span>' : item.state === 'CLOSED' ? '<span class="badge closed">Closed</span>' : item.isDraft ? '<span class="badge">Draft</span>' : ''
+  return `<a class="pr-row${isUnread(item) ? ' unread' : ''}${focusKey === keyOf(item) ? ' focused' : ''}" href="${esc(reviewUrl(item.repo, item.number))}" data-key="${esc(keyOf(item))}" data-updated="${esc(item.updatedAt)}">
+    <span class="unread-dot" title="Updated since you last opened it"></span>
+    ${avatar(item.avatar)}
+    <span class="pr-main"><span class="pr-title">${esc(item.title)}</span>
+      <span class="pr-meta muted">${esc(item.author)} · ${esc(item.repo)} #${item.number}${reReview ? ' · <span class="re-review">re-review</span>' : ''}</span></span>
+    <span class="pr-tags">${state}${labels}${more}</span>
+    <span class="pr-stack" title="${item.stack ? `Layer ${item.stack.layer} of a stack of ${item.stack.size} PRs` : ''}">${item.stack ? `<span class="stack-icon">≡</span>${item.stack.layer}/${item.stack.size}` : ''}</span>
+    <span class="pr-threads" title="Unresolved review threads">${item.openThreads ? `💬 ${item.openThreads}` : ''}</span>
+    <span class="pr-icon">${item.state === 'OPEN' && DECISION[item.reviewDecision] ? icon(DECISION[item.reviewDecision]) : ''}</span>
+    <span class="pr-icon">${CI[item.ci] ? icon(CI[item.ci]) : ''}</span>
+    <span class="stat"><span class="add">+${item.additions}</span> <span class="del">−${item.deletions}</span></span>
+    <span class="pr-time muted" title="${esc(new Date(item.updatedAt).toLocaleString())}">${ago(Date.parse(item.updatedAt))}</span>
+  </a>`
+}
+
+function activityRow(note) {
+  return `<a class="pr-row activity${focusKey === `n${note.id}` ? ' focused' : ''}" href="${esc(reviewUrl(note.repo, note.number))}" data-key="n${esc(note.id)}" data-note="${esc(note.id)}">
+    <span class="unread-dot"></span>
+    <span class="badge reason">${esc(REASONS[note.reason] ?? note.reason)}</span>
+    <span class="pr-main"><span class="pr-title">${esc(note.title)}</span><span class="pr-meta muted">${esc(note.repo)} #${note.number}</span></span>
+    <span class="pr-time muted" title="${esc(new Date(note.updatedAt).toLocaleString())}">${ago(Date.parse(note.updatedAt))}</span>
+    <button class="btn icon invisible" data-read="${esc(note.id)}" title="Mark as read">✓</button>
+  </a>`
+}
+
+function sectionsShown() {
+  const sections = (data.sections ?? []).map((s, i) => ({ key: `s:${s.title}`, title: s.title, error: s.error, total: s.count, rows: s.items.filter(matches).map(prRow), index: i }))
+  const notes = (data.activity ?? []).filter(n => (!repoFilter || n.repo === repoFilter) && matches({ ...n, author: '', headRefName: '', labels: [] }))
+  const activity = { key: 'activity', title: 'Activity on your work', error: data.activityError, total: notes.length, rows: notes.map(activityRow) }
+  // activity sits right after the first section: new comments matter about as much as review requests
+  return sections.length ? [sections[0], activity, ...sections.slice(1)] : [activity]
+}
+
+function render() {
+  $('#viewer').textContent = data.viewer?.login ? `@${data.viewer.login}` : ''
+  $('#status').textContent = data.preparing ?? (data.refreshing ? 'Updating…' : data.at ? `Updated ${ago(data.at)} ago`.replace('now ago', 'just now') : 'Loading…')
+  const problem = $('#problem')
+  problem.hidden = !data.error
+  problem.innerHTML = data.error ? `<strong>${esc(data.error)}</strong>${data.fix ? ` Run <code>${esc(data.fix)}</code> in a terminal, then refresh.` : ' Showing the last known state.'}` : ''
+
+  const repos = [...new Set((data.sections ?? []).flatMap(s => s.items.map(i => i.repo)))].sort()
+  $('#repo-filter').innerHTML = `<option value="">All repositories</option>${repos.map(r => `<option value="${esc(r)}"${r === repoFilter ? ' selected' : ''}>${esc(r)}</option>`).join('')}`
+
+  const sections = sectionsShown()
+  $('#nav-list').innerHTML = sections
+    .map(s => `<button class="nav-item" data-goto="${esc(s.key)}"><span>${esc(s.title)}</span><span class="muted">${s.rows.length}</span></button>`)
+    .join('')
+  $('#sections').innerHTML = sections
+    .map(s => {
+      const closed = collapsed.has(s.key) || !s.rows.length
+      const capped = s.total > s.rows.length && !$('#filter').value && !repoFilter && s.key !== 'activity' ? `<div class="more muted">Showing the latest ${s.rows.length} of ${s.total}.</div>` : ''
+      return `<section class="box${closed ? ' closed' : ''}" id="${esc(s.key)}">
+        <header data-toggle="${esc(s.key)}"><span class="chevron-icon">›</span><strong>${esc(s.title)}</strong><span class="muted">${s.rows.length}</span>${s.error ? `<span class="error" title="${esc(s.error)}">⚠ ${esc(s.error)}</span>` : ''}</header>
+        ${closed ? '' : `<div class="rows">${s.rows.join('')}</div>${capped}`}
+      </section>`
+    })
+    .join('')
+  for (const el of document.querySelectorAll('.label[data-color]')) {
+    el.style.setProperty('--label', `#${el.dataset.color}`)
+    el.style.setProperty('--label-ink', labelInk(el.dataset.color))
+  }
+  document.title = `Inbox${data.sections?.[0]?.count ? ` (${data.sections[0].count})` : ''}`
+}
+
+const update = next => {
+  if (next.version === data.version && next.refreshing === data.refreshing) return
+  data = next
+  render()
+}
+
+async function poll() {
+  for (;;) {
+    // the first load happens even in a background window, so it shows content when it appears
+    if (document.hidden && data.at) await new Promise(resolve => document.addEventListener('visibilitychange', resolve, { once: true }))
+    try {
+      update(await api(`/api/inbox?v=${data.version}`))
+    } catch {
+      $('#status').textContent = 'The local server is not running: start it with stack-review'
+      await new Promise(resolve => setTimeout(resolve, 3000))
+    }
+  }
+}
+
+/* sections editor */
+
+let draft = []
+
+function renderEditor() {
+  $('#editor-rows').innerHTML = draft
+    .map(
+      (s, i) => `<div class="editor-row" data-row="${i}">
+      <input data-field="title" value="${esc(s.title)}" placeholder="Title" aria-label="Title">
+      <input data-field="query" value="${esc(s.query)}" placeholder="is:pr is:open review-requested:@me" aria-label="GitHub search query">
+      <label title="Fetch these PRs' code in the background"><input type="checkbox" data-field="prefetch"${s.prefetch ? ' checked' : ''}> Preload</label>
+      <button type="button" class="btn icon invisible" data-remove-row="${i}" title="Remove this section">✕</button>
+    </div>`,
+    )
+    .join('')
+}
+
+async function openEditor() {
+  const config = await api('/api/config')
+  draft = config.sections.map(s => ({ ...s }))
+  draft.defaults = config.defaults
+  $('#editor-error').textContent = ''
+  renderEditor()
+  $('#editor').showModal()
+}
+
+/* events */
+
+const visibleRows = () => [...document.querySelectorAll('#sections .pr-row')]
+
+function moveFocus(step) {
+  const rows = visibleRows()
+  if (!rows.length) return
+  const at = rows.findIndex(r => r.dataset.key === focusKey)
+  const next = rows[Math.min(rows.length - 1, Math.max(0, at < 0 ? 0 : at + step))]
+  rows.forEach(r => r.classList.toggle('focused', r === next))
+  focusKey = next.dataset.key
+  next.scrollIntoView({ block: 'nearest' })
+}
+
+function markRead(id) {
+  post('/api/notification-read', { id }).catch(() => {})
+  data = { ...data, activity: (data.activity ?? []).filter(n => n.id !== id) }
+}
+
+document.addEventListener('click', event => {
+  const t = event.target
+  const read = t.closest('[data-read]')
+  if (read) {
+    event.preventDefault()
+    markRead(read.dataset.read)
+    return render()
+  }
+  const row = t.closest('.pr-row')
+  if (row) {
+    if (row.dataset.note) markRead(row.dataset.note)
+    else store(`seen:${row.dataset.key}`, Date.parse(row.dataset.updated))
+    return
+  }
+  const toggle = t.closest('[data-toggle]')
+  if (toggle) {
+    const key = toggle.dataset.toggle
+    if (!collapsed.delete(key)) collapsed.add(key)
+    store('inbox-collapsed', [...collapsed])
+    return render()
+  }
+  const goto = t.closest('[data-goto]')
+  if (goto) {
+    collapsed.delete(goto.dataset.goto)
+    render()
+    document.getElementById(goto.dataset.goto)?.scrollIntoView({ block: 'start' })
+    return
+  }
+  const act = t.closest('[data-act]')?.dataset.act
+  if (act === 'refresh') api('/api/inbox?force=1&v=-1').then(update, () => {})
+  if (act === 'edit-sections') openEditor()
+  if (act === 'close-editor') $('#editor').close()
+  if (act === 'add-section') {
+    draft.push({ title: '', query: 'is:pr is:open ' })
+    renderEditor()
+    document.querySelector('#editor-rows .editor-row:last-child input')?.focus()
+  }
+  if (act === 'reset-sections') {
+    draft.splice(0, draft.length, ...draft.defaults.map(s => ({ ...s })))
+    renderEditor()
+  }
+  if (act === 'save-sections') {
+    post('/api/config', { sections: draft })
+      .then(() => $('#editor').close())
+      .catch(() => ($('#editor-error').textContent = 'Each section needs a title and a query.'))
+  }
+  const remove = t.closest('[data-remove-row]')
+  if (remove) {
+    draft.splice(Number(remove.dataset.removeRow), 1)
+    renderEditor()
+  }
+})
+
+document.addEventListener('input', event => {
+  const field = event.target.dataset.field
+  if (field) {
+    const row = draft[Number(event.target.closest('[data-row]').dataset.row)]
+    row[field] = field === 'prefetch' ? event.target.checked : event.target.value
+  }
+  if (event.target.id === 'filter') render()
+})
+
+$('#repo-filter').addEventListener('change', event => {
+  repoFilter = event.target.value
+  store('inbox-repo', repoFilter)
+  render()
+})
+
+document.addEventListener('keydown', event => {
+  if (event.target.closest('input, textarea, select, dialog')) {
+    if (event.key === 'Escape' && event.target.id === 'filter') event.target.blur()
+    // a pasted PR link or owner/repo#123 opens that PR, wherever it is
+    const pr = event.target.id === 'filter' && event.key === 'Enter' && parsePr(event.target.value.trim())
+    if (pr) location.href = reviewUrl(pr.repo, pr.number)
+    return
+  }
+  if (event.metaKey || event.ctrlKey || event.altKey) return
+  if (event.key === '/') {
+    event.preventDefault()
+    $('#filter').focus()
+  }
+  if (event.key === 'j') moveFocus(1)
+  if (event.key === 'k') moveFocus(-1)
+  if (event.key === 'r') api('/api/inbox?force=1&v=-1').then(update, () => {})
+  if (event.key === 'Enter' && focusKey) visibleRows().find(r => r.dataset.key === focusKey)?.click()
+})
+
+// relative times stay current without a server round trip
+setInterval(() => !document.hidden && $('#status') && data.at && !data.refreshing && ($('#status').textContent = `Updated ${ago(data.at)} ago`.replace('now ago', 'just now')), 30_000)
+
+poll()
+
+/* updates from the app's GitHub releases */
+
+let release = null
+
+async function checkUpdate() {
+  release = await api('/api/update').catch(() => null)
+  const button = $('#update')
+  button.hidden = !release?.available
+  if (release?.available) {
+    button.textContent = release.installing ? 'Installing…' : `Update to ${release.latest}`
+    button.title = release.canInstall ? 'Install the new version and restart Stack Review' : 'Open the release on GitHub'
+  }
+}
+
+$('#update').addEventListener('click', async () => {
+  if (!release?.available) return
+  if (!release.canInstall) return window.open(release.url, '_blank', 'noreferrer')
+  if (!confirm(`Install Stack Review ${release.latest} and restart? Pending comments stay saved.`)) return
+  $('#update').disabled = true
+  $('#update').textContent = 'Installing…'
+  const result = await post('/api/update', {}).catch(() => null)
+  if (result?.ok) return ($('#update').textContent = 'Restarting…')
+  $('#update').disabled = false
+  $('#update').textContent = `Update to ${release.latest}`
+  alert(`The update failed: ${result?.message ?? 'the review server did not answer'}`)
+})
+
+checkUpdate()
+setInterval(checkUpdate, 3600_000)

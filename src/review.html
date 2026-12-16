@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Review</title>
+    <link id="favicon" rel="icon" href="data:," />
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <div id="offline-alert" role="alert" hidden>
+      <strong>Lost connection to the local review server.</strong> Pending comments stay in this browser; start the server again with <code>stack-review</code> to submit them.
+    </div>
+    <aside id="sidebar">
+      <div id="sidebar-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" tabindex="0" title="Drag to resize, double-click to reset"></div>
+      <a id="back" class="btn invisible back-link" href="/">← Inbox</a>
+      <section>
+        <div class="side-head">
+          <span>Code changes <span id="stack-source" class="stack-source"></span></span>
+          <span id="connection" class="connection" title="Connected to the local review server: this page updates live"></span>
+        </div>
+        <div id="stack"></div>
+      </section>
+      <section id="checks-section" hidden>
+        <div class="side-head"><span>Checks</span><span id="checks-summary" class="muted"></span></div>
+        <div id="checks"></div>
+      </section>
+      <section id="files-section" hidden>
+        <div class="side-head"><span>Files</span><span id="files-progress" class="muted"></span></div>
+        <div id="files"></div>
+      </section>
+      <section id="commits-section" hidden>
+        <div class="side-head"><span>Commits</span></div>
+        <div id="commits"></div>
+      </section>
+      <section id="versions-section" hidden>
+        <div class="side-head"><span>Versions</span></div>
+        <div id="versions"></div>
+      </section>
+    </aside>
+    <main>
+      <header id="header"></header>
+      <section id="description" hidden>
+        <div class="description-body markdown"></div>
+        <div class="description-actions">
+          <button class="btn invisible description-toggle" data-act="toggle-description">Show all</button>
+          <button class="btn invisible" data-act="compare-message" hidden title="Show the branch's commit message next to the PR description, with what differs marked"></button>
+          <span class="spacer"></span>
+          <button class="btn" data-pr-act="pr-edit" hidden>Edit</button>
+          <button class="btn" data-act="describe" title="Select text in the description first to quote it">Comment on description</button>
+        </div>
+        <div class="description-threads"></div>
+      </section>
+      <section id="timeline" hidden></section>
+      <section id="overall-review" hidden></section>
+      <section id="commit-view" hidden></section>
+      <div id="notice"></div>
+      <div id="diff"></div>
+      <section id="conversations" hidden></section>
+      <footer class="page-footer"><img src="badge.svg" width="176" height="62" alt="Better uptime than GitHub" /></footer>
+    </main>
+    <div id="submit" hidden>
+      <strong>Finish your review of this PR</strong>
+      <textarea id="summary" placeholder="Leave a comment"></textarea>
+      <div class="review-events" role="radiogroup" aria-label="Review outcome">
+        <label><input type="radio" name="event" value="COMMENT" checked /><span><strong>Comment</strong><br /><span class="muted">General feedback without approving.</span></span></label>
+        <label><input type="radio" name="event" value="APPROVE" /><span><strong>Approve</strong><br /><span class="muted">Give your approval to merge.</span></span></label>
+        <label><input type="radio" name="event" value="REQUEST_CHANGES" /><span><strong>Request changes</strong><br /><span class="muted">Feedback that must be addressed before merging.</span></span></label>
+      </div>
+      <div id="submit-error" class="error" role="alert"></div>
+      <div class="actions">
+        <button class="btn" data-act="discard">Discard pending comments</button>
+        <button class="btn primary" data-act="send">Submit review<kbd aria-hidden="true" data-mod>⌘↵</kbd></button>
+      </div>
+      <div id="submit-list"></div>
+    </div>
+    <div id="merge" hidden></div>
+    <div id="picker" hidden>
+      <div class="picker-head"><strong>Request up to 15 reviewers</strong></div>
+      <div class="picker-search"><input type="search" placeholder="Find a user" autocomplete="off" /></div>
+      <div class="picker-list"></div>
+      <div class="picker-foot muted"></div>
+    </div>
+    <aside id="comments-panel" hidden>
+      <div class="panel-head">
+        <strong>Comments</strong>
+        <span class="spacer"></span>
+        <button class="btn icon invisible" data-act="close-comments" title="Close">✕</button>
+      </div>
+      <div id="comments-list"></div>
+    </aside>
+    <script src="app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Inbox</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="inbox.css" />
+  </head>
+  <body class="inbox-page">
+    <aside id="nav">
+      <div class="nav-head"><strong>Inbox</strong><span id="viewer" class="muted"></span></div>
+      <div id="nav-list"></div>
+      <button class="btn invisible" data-act="edit-sections">Edit sections</button>
+    </aside>
+    <main>
+      <header class="inbox-bar">
+        <input id="filter" type="search" placeholder="Filter, or paste a PR link and press Enter  ( / )" autocomplete="off" />
+        <select id="repo-filter" aria-label="Repository"></select>
+        <span class="spacer"></span>
+        <button id="update" class="btn primary" hidden></button>
+        <span id="status" class="muted"></span>
+        <button class="btn" data-act="refresh" title="Refresh now ( r )">Refresh</button>
+      </header>
+      <div id="problem" role="alert" hidden></div>
+      <div id="sections"></div>
+    </main>
+    <dialog id="editor">
+      <form method="dialog">
+        <h2>Inbox sections</h2>
+        <p class="muted">Each section is a <a href="https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests" target="_blank" rel="noreferrer">GitHub search</a>. <code>@me</code> is you. <em>Preload</em> fetches those PRs' code in the background so they open instantly.</p>
+        <div id="editor-rows"></div>
+        <div class="editor-actions">
+          <button type="button" class="btn" data-act="add-section">+ Add section</button>
+          <button type="button" class="btn invisible" data-act="reset-sections">Reset to defaults</button>
+          <span class="spacer"></span>
+          <span id="editor-error" class="error"></span>
+          <button type="button" class="btn" data-act="close-editor">Cancel</button>
+          <button type="button" class="btn primary" data-act="save-sections">Save</button>
+        </div>
+      </form>
+    </dialog>
+    <script src="inbox.js"></script>
+  </body>
+</html>

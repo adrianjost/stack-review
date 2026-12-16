@@ -1,0 +1,405 @@
+// The local review server: GitHub data through `gh`, diffs from a cache clone, served to the inbox and review pages.
+// Every answer comes from the last known state at once (also after a restart, from disk) while a refresh runs behind it.
+import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFile, writeFile } from 'node:fs/promises'
+import http from 'node:http'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { changesFor, commentableLines, diffFor, fileFor, interdiffFor, isCloned, repoDir, syncRefs } from './git.mjs'
+import * as gh from './github.mjs'
+import { APP, CACHE } from './github.mjs'
+import { laneSvg, layoutStack, prColor, stackPosition } from './stack.mjs'
+import { checkForUpdate, installUpdate, VERSION } from './update.mjs'
+
+export const PORT = Number(process.env.STACK_REVIEW_PORT) || 7783
+const DIST = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist')
+const STATIC = {
+  '/': ['inbox.html', 'text/html'],
+  '/review': ['review.html', 'text/html'],
+  '/app.js': ['app.js', 'text/javascript'],
+  '/app.css': ['app.css', 'text/css'],
+  '/inbox.js': ['inbox.js', 'text/javascript'],
+  '/inbox.css': ['inbox.css', 'text/css'],
+  '/badge.svg': ['badge.svg', 'image/svg+xml'],
+}
+const REPO = /^[\w.-]+\/[\w.-]+$/
+const GENERATED =
+  /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|go\.sum|poetry\.lock|composer\.lock|Gemfile\.lock)$|\.gen(\.[^/]*)?$|\.min\.(js|css)$|\.snap$|(^|\/)(generated|__generated__|insurance-tables)\//
+
+for (const dir of [APP, join(CACHE, 'state')]) mkdirSync(dir, { recursive: true })
+
+const tokenFile = join(APP, 'token')
+if (!existsSync(tokenFile)) writeFileSync(tokenFile, randomBytes(32).toString('hex'), { mode: 0o600 })
+const token = readFileSync(tokenFile, 'utf8').trim()
+const tokenBytes = Buffer.from(token)
+const hasToken = value => {
+  const given = Buffer.from(String(value ?? ''))
+  return given.length === tokenBytes.length && timingSafeEqual(given, tokenBytes)
+}
+
+/* settings */
+
+const DEFAULT_SECTIONS = [
+  { title: 'Needs your review', query: 'is:pr is:open review-requested:@me archived:false sort:updated-desc', prefetch: true },
+  { title: 'Returned to you', query: 'is:pr is:open author:@me review:changes_requested archived:false sort:updated-desc' },
+  { title: 'Approved', query: 'is:pr is:open author:@me review:approved archived:false sort:updated-desc' },
+  { title: 'Waiting for reviewers', query: 'is:pr is:open author:@me draft:false -review:approved -review:changes_requested archived:false sort:updated-desc' },
+  { title: 'Drafts', query: 'is:pr is:open author:@me draft:true archived:false sort:updated-desc' },
+  { title: 'Recently merged', query: 'is:pr author:@me is:merged sort:updated-desc' },
+]
+const configFile = join(APP, 'config.json')
+const readJson = file => {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    return undefined
+  }
+}
+let config = { sections: DEFAULT_SECTIONS, ...readJson(configFile) }
+
+function cleanSections(list) {
+  if (!Array.isArray(list)) return undefined
+  const sections = list
+    .map(s => ({ title: String(s?.title ?? '').trim().slice(0, 80), query: String(s?.query ?? '').trim().slice(0, 500), prefetch: !!s?.prefetch }))
+    .filter(s => s.title && s.query)
+    .slice(0, 12)
+  return sections.length ? sections : undefined
+}
+
+/* versioned resources: answer at once, refresh behind, wake long polls on change */
+
+const resources = new Map()
+const stateFile = key => join(CACHE, 'state', `${key.replace(/[^\w.-]+/g, '_')}.json`)
+
+function resource(key, build, maxAge) {
+  let r = resources.get(key)
+  if (!r) {
+    const saved = readJson(stateFile(key))
+    r = { key, build, maxAge, version: saved ? 1 : 0, data: saved ?? null, at: 0, refreshing: null, waiters: [] }
+    resources.set(key, r)
+  }
+  return r
+}
+
+function publish(r, data, persist = true) {
+  r.data = data
+  r.version++
+  for (const wake of r.waiters.splice(0)) wake()
+  if (persist) writeFile(stateFile(r.key), JSON.stringify(data)).catch(() => {})
+}
+
+function refresh(r) {
+  r.refreshing ??= (async () => {
+    let data
+    let ok = true
+    try {
+      data = await r.build(note => publish(r, { ...r.data, preparing: note }, false))
+    } catch (error) {
+      const problem = await gh.checkTools()
+      data = { ...r.data, preparing: undefined, error: problem?.message ?? String(error.message ?? error), fix: problem?.fix }
+      ok = false
+    }
+    // cleared before publishing, so the update that ends the refresh says so
+    r.at = Date.now()
+    r.refreshing = null
+    publish(r, data, ok)
+  })()
+  return r.refreshing
+}
+
+function waitFor(list, ms) {
+  return new Promise(resolve => {
+    const wake = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      list.splice(list.indexOf(wake) >>> 0, 1)
+      resolve()
+    }, ms)
+    list.push(wake)
+  })
+}
+
+async function serve(r, since, force) {
+  if (force || (!r.refreshing && Date.now() - r.at > r.maxAge)) refresh(r)
+  if (r.data === null || r.version === since) await waitFor(r.waiters, 25_000)
+  return { ...r.data, version: r.version, refreshing: !!r.refreshing }
+}
+
+/* open PRs per repo, for stack detection */
+
+const openLists = new Map()
+async function openPrs(repo, maxAge) {
+  const hit = openLists.get(repo)
+  if (hit && Date.now() - hit.at < maxAge) return hit.list
+  const list = await gh.openPrs(repo)
+  openLists.set(repo, { at: Date.now(), list })
+  return list
+}
+
+/* inbox */
+
+const inbox = resource('inbox', buildInbox, 60_000)
+
+async function buildInbox() {
+  const { viewer, sections } = await gh.searchSections(config.sections)
+  const repos = [...new Set(sections.flatMap(s => s.items.map(i => i.repo)))]
+  const lists = new Map(await Promise.all(repos.map(async repo => [repo, await openPrs(repo, 60_000).catch(() => [])])))
+  for (const item of sections.flatMap(s => s.items)) item.stack = stackPosition(lists.get(item.repo) ?? [], item.number)
+  const activity = await gh.activity().catch(error => ({ error: error.message }))
+  prefetch(sections.filter(s => s.prefetch).flatMap(s => s.items))
+  return { viewer, sections, activity: Array.isArray(activity) ? activity : [], activityError: activity.error, at: Date.now() }
+}
+
+// opening a PR from the inbox should find its stack, refs and blobs already local
+let prefetching = false
+async function prefetch(items) {
+  if (prefetching) return
+  prefetching = true
+  try {
+    for (const item of items.filter(i => i.state === 'OPEN').slice(0, 20)) {
+      const r = stack(item.repo, item.number)
+      if (r.refreshing || Date.now() - r.at < 5 * 60_000) continue
+      await refresh(r)
+      const ctx = contextOf(r)
+      const row = ctx?.rows.find(x => x.pr?.number === item.number)
+      if (row) await diffFor(ctx, new URLSearchParams({ branch: row.branch }))
+    }
+  } catch (error) {
+    console.error(`prefetch: ${error.message}`)
+  } finally {
+    prefetching = false
+  }
+}
+
+/* one stack */
+
+const stack = (repo, number) => resource(`stack:${repo}#${number}`, note => buildStack(repo, number, note), 30_000)
+
+function contextOf(r) {
+  const [, repo] = r.key.match(/^stack:(.+)#\d+$/) ?? []
+  return r.data?.rows?.length ? { dir: join(CACHE, 'repos', `${repo}.git`), rows: r.data.rows, trunk: r.data.trunk } : undefined
+}
+
+async function buildStack(repo, number, note) {
+  let list = await openPrs(repo, 20_000)
+  if (!list.some(p => p.number === number)) {
+    // merged or closed: shown with whatever open PRs still sit on it
+    const { prs } = await gh.stackPrs(repo, [number])
+    if (!prs[0]) throw new Error(`PR #${number} was not found in ${repo}.`)
+    list = [...list, prs[0]]
+  }
+  const layout = layoutStack(list, number)
+  const { viewer, prs, merge } = await gh.stackPrs(repo, layout.rows.filter(r => r.pr).map(r => r.pr.number))
+  const details = new Map(prs.map(pr => [pr.number, pr]))
+  const branchOf = pr => (pr.isCrossRepository ? `${pr.headRepositoryOwner?.login ?? 'fork'}:${pr.headRefName}` : pr.headRefName)
+  const root = details.get(layout.rows.at(-2).pr.number)
+  const trunkRef = `refs/heads/${layout.trunk}`
+  if (!isCloned(repo)) note(`Setting up a local copy of ${repo}. This happens once per repository and takes a moment.`)
+  const dir = await repoDir(repo)
+  await syncRefs(dir, [
+    ...prs.map(pr => ({ ref: `refs/pull/${pr.number}/head`, sha: pr.headRefOid })),
+    ...(root ? [{ ref: trunkRef, sha: root.baseRefOid }] : []),
+  ])
+  const rows = layout.rows.flatMap(({ pr: found, parent, lane, trunk }) => {
+    if (!found) return [{ branch: trunk, ref: trunkRef, isTrunk: true, lane: laneSvg(lane, layout.columns) }]
+    const pr = details.get(found.number)
+    if (!pr) return []
+    return {
+      branch: branchOf(pr),
+      parent,
+      ref: `refs/pull/${pr.number}/head`,
+      isTrunk: false,
+      isCurrent: pr.number === number,
+      lane: laneSvg(lane, layout.columns, prColor(pr), pr.number === number),
+      diff: { added: pr.additions, removed: pr.deletions },
+      pr: {
+        id: pr.id,
+        number: pr.number,
+        title: pr.title,
+        url: pr.url,
+        graphiteUrl: `https://app.graphite.com/github/pr/${repo}/${pr.number}`,
+        state: pr.state,
+        isDraft: pr.isDraft,
+        head: pr.headRefOid,
+        reviewDecision: pr.reviewDecision ?? '',
+        author: pr.author?.login,
+        viewerDidAuthor: pr.viewerDidAuthor,
+        labels: pr.labels.nodes,
+        reviewers: gh.reviewersOf(pr),
+        body: pr.body,
+        bodyHtml: pr.bodyHTML ?? '',
+        threads: pr.reviewThreads.nodes.map(gh.toThread),
+        ...gh.prExtras(pr),
+      },
+    }
+  })
+  return { repo, number, viewer, trunk: layout.trunk, merge, generated: GENERATED.source, rows, at: Date.now() }
+}
+
+/* actions from the review page */
+
+async function act(r, body) {
+  const ctx = contextOf(r)
+  const [, repo] = r.key.match(/^stack:(.+)#\d+$/)
+  const number = Number(body.number)
+  const prOf = n => ctx?.rows.find(x => x.pr?.number === n)?.pr
+  const changes = async result => {
+    if (result.ok) refresh(r)
+    return result
+  }
+  switch (body.type) {
+    case 'review': {
+      const row = ctx?.rows.find(x => x.branch === body.branch && x.pr)
+      if (!row) return { ok: false, message: 'Unknown PR: reload the page.' }
+      return changes(
+        await gh.submitReview({
+          pr: row.pr,
+          comments: Array.isArray(body.comments) ? body.comments : [],
+          summary: body.summary,
+          event: body.event,
+          commit: row.pr.head,
+          canComment: await commentableLines(ctx, row),
+        }),
+      )
+    }
+    case 'thread-reply':
+      return changes(await gh.replyToThread(String(body.threadId), String(body.body ?? '')))
+    case 'thread-resolve':
+      return changes(await gh.setThreadResolved(String(body.threadId), !!body.resolve))
+    case 'comment-delete':
+      return changes(await gh.deleteComment(String(body.kind ?? 'review-comment'), String(body.commentId)))
+    case 'comment-edit':
+      return changes(await gh.editComment(String(body.kind), String(body.commentId), String(body.body ?? '')))
+    case 'comment-add':
+      return changes(await gh.addComment(prOf(number)?.id ?? '', String(body.body ?? '')))
+    case 'pr-edit':
+      return changes(await gh.editPr(prOf(number)?.id ?? '', String(body.title ?? ''), String(body.body ?? '')))
+    case 'pr-merge':
+      return changes(
+        await gh.mergePr(prOf(number)?.id ?? '', { how: String(body.how), method: String(body.method ?? ''), head: prOf(number)?.head, includeStack: !!body.includeStack }),
+      )
+    case 'file-viewed':
+      // not refreshed: the page already shows the mark, and a full stack reload per click is wasteful
+      return gh.setViewed(prOf(number)?.id ?? '', body.path, !!body.viewed)
+    case 'checks-rerun':
+      return changes(await gh.rerunFailed(repo, (prOf(number)?.checks ?? []).filter(c => c.state === 'fail').map(c => c.runId)))
+    case 'pr-ready':
+      return changes(await gh.setReady(repo, number, !!body.ready))
+    case 'reviewers-load':
+      return gh.loadReviewers(repo, number, String(body.query ?? ''))
+    case 'reviewers-set':
+      return changes(await gh.setReviewers(repo, number, body.add ?? [], body.remove ?? []))
+    case 'labels-load':
+      return gh.loadLabels(repo)
+    case 'labels-set':
+      return changes(await gh.setLabels(repo, number, body.add, body.remove))
+    default:
+      return { ok: false, message: `Unknown action ${body.type}` }
+  }
+}
+
+/* http */
+
+const HEADERS = {
+  'cache-control': 'no-store',
+  'content-security-policy':
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: https://github.com https://*.githubusercontent.com; media-src https://github.com https://*.githubusercontent.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'referrer-policy': 'no-referrer',
+  'x-content-type-options': 'nosniff',
+  'cross-origin-resource-policy': 'same-origin',
+}
+
+function send(res, status, body, type = 'application/json') {
+  res.writeHead(status, { ...HEADERS, 'content-type': `${type}; charset=utf-8` })
+  res.end(type === 'application/json' ? JSON.stringify(body) : body)
+}
+
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    let body = ''
+    req.on('data', chunk => {
+      body += chunk
+      if (body.length > limit) {
+        req.destroy()
+        reject(new Error('body too large'))
+      }
+    })
+    req.on('end', () => {
+      try {
+        resolve(JSON.parse(body || '{}'))
+      } catch (error) {
+        reject(error)
+      }
+    })
+  })
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, 'http://127.0.0.1')
+    const q = url.searchParams
+    const own = `127.0.0.1:${PORT}`
+    if (req.headers.host !== own) return send(res, 403, { error: 'host' })
+    const origin = req.headers.origin
+    if (origin && origin !== `http://${own}`) return send(res, 403, { error: 'origin' })
+    if (url.pathname === '/health') return send(res, 200, { app: 'stack-review', pid: process.pid, version: VERSION })
+    if (STATIC[url.pathname] && req.method === 'GET') {
+      const [file, type] = STATIC[url.pathname]
+      return send(res, 200, await readFile(join(DIST, file), 'utf8'), type)
+    }
+    if (!hasToken(q.get('t') ?? req.headers['x-token'])) return send(res, 401, { error: 'token' })
+    const since = Number(q.get('v') ?? -1)
+
+    if (url.pathname === '/api/inbox') return send(res, 200, await serve(inbox, since, q.get('force') === '1'))
+    if (url.pathname === '/api/config' && req.method === 'POST') {
+      const sections = cleanSections((await readBody(req, 64 * 1024)).sections)
+      if (!sections) return send(res, 400, { error: 'Each section needs a title and a GitHub search query.' })
+      config = { ...config, sections }
+      await writeFile(configFile, JSON.stringify(config, null, 2))
+      refresh(inbox)
+      return send(res, 200, { ok: true })
+    }
+    if (url.pathname === '/api/config') return send(res, 200, { ...config, defaults: DEFAULT_SECTIONS })
+    if (url.pathname === '/api/update' && req.method === 'POST') return send(res, 200, await installUpdate())
+    if (url.pathname === '/api/update') {
+      const status = await checkForUpdate(url.searchParams.has('force')).catch(error => ({ current: VERSION, error: String(error.message ?? error) }))
+      return send(res, 200, status)
+    }
+    if (url.pathname === '/api/notification-read' && req.method === 'POST') {
+      const { id } = await readBody(req, 1024)
+      if (!/^\d+$/.test(String(id))) return send(res, 400, { error: 'bad id' })
+      await gh.markNotificationRead(String(id))
+      if (inbox.data) publish(inbox, { ...inbox.data, activity: inbox.data.activity.filter(n => n.id !== String(id)) })
+      return send(res, 200, { ok: true })
+    }
+
+    // everything below belongs to one PR's stack
+    const repo = q.get('repo') ?? ''
+    const number = Number(q.get('pr'))
+    if (!REPO.test(repo) || !Number.isInteger(number) || number < 1) return send(res, 400, { error: 'repo and pr are required' })
+    const r = stack(repo, number)
+    if (url.pathname === '/state') return send(res, 200, await serve(r, since, q.get('force') === '1'))
+    if (url.pathname === '/action' && req.method === 'POST') {
+      const result = await act(r, await readBody(req, 1024 * 1024)).catch(error => ({ ok: false, message: String(error.message ?? error) }))
+      return send(res, 200, result)
+    }
+    const ctx = contextOf(r)
+    if (!ctx) return send(res, 200, { error: 'Still loading this stack.' })
+    if (url.pathname === '/diff') return send(res, 200, await diffFor(ctx, q))
+    if (url.pathname === '/interdiff') return send(res, 200, await interdiffFor(ctx, q))
+    if (url.pathname === '/changes') return send(res, 200, await changesFor(ctx, q))
+    if (url.pathname === '/file') return send(res, 200, await fileFor(ctx, q))
+    send(res, 404, { error: 'not found' })
+  } catch (error) {
+    send(res, 500, { error: String(error.message ?? error) })
+  }
+})
+
+server.on('error', error => {
+  console.error(String(error))
+  process.exit(1)
+})
+server.listen(PORT, '127.0.0.1', () => console.log(`stack-review listening on http://127.0.0.1:${PORT}`))
