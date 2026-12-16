@@ -9,7 +9,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "start": "node bin/stack-review.mjs",
-    "test": "node --test test/",
+    "test": "node --test test/*.test.mjs",
     "app": "sh scripts/build-app.sh"
   },
   "devDependencies": {
