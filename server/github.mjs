@@ -131,7 +131,7 @@ export async function openPrs(repo) {
 export async function activity() {
   const list = await rest('notifications?participating=true&per_page=50')
   return list
-    .filter(n => n.subject?.type === 'PullRequest' && !['ci_activity', 'review_requested'].includes(n.reason))
+    .filter(n => n.subject?.type === 'PullRequest' && !['ci_activity', 'review_requested', 'assign'].includes(n.reason))
     .map(n => ({
       id: n.id,
       repo: n.repository.full_name,

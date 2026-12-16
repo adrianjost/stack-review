@@ -2604,7 +2604,7 @@ async function poll() {
         if (fallback) select(fallback.branch)
       }
       renderStack()
-      if (!stackRows().length) $('#notice').textContent = serverNotice() || 'Loading the stack…'
+      if (!stackRows().length) $('#notice').textContent = serverNotice() || 'Loading this pull request from GitHub…'
       deferred = { restarted: restarted || !!deferred?.restarted, threadsWere: deferred?.threadsWere ?? threadsWere }
       flushState()
     } catch {

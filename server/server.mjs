@@ -124,7 +124,7 @@ function waitFor(list, ms) {
 
 async function serve(r, since, force) {
   if (force || (!r.refreshing && Date.now() - r.at > r.maxAge)) refresh(r)
-  if (r.data === null || r.version === since) await waitFor(r.waiters, 25_000)
+  if (r.version === since) await waitFor(r.waiters, 25_000)
   return { ...r.data, version: r.version, refreshing: !!r.refreshing }
 }
 
