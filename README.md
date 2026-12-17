@@ -40,7 +40,7 @@ open "/Applications/Stack Review.app"
 - The conversation: comments and review summaries, with a box for new comments.
 - Edit the title and description, labels, reviewers (re-request a review), draft state.
 - Checks with their status and links to the logs; **Re-run failed** for GitHub Actions.
-- **Merge**: merge, squash or rebase (whatever the repo allows), merge queues, auto-merge (including the PRs below it in a GitHub stack), update the branch, close and reopen.
+- **Merge**: merge, squash or rebase (whatever the repo allows), merge queues, auto-merge (including the PRs below it in a GitHub stack), update the branch. **Close** sits in the PR header next to *Convert to draft*; a closed PR shows **Reopen** there.
 - "Viewed" marks sync with GitHub's.
 - ⌘-click a name in the diff to see where it is declared (holding ⌘ underlines the name under the mouse; a tip says so until you first use it), at the PR's own commit: the app follows the file's imports (relative paths and package.json `imports`) and re-exports. **Open in VS Code** opens the same spot in your own clone, found by its GitHub remote in your usual code folders.
 

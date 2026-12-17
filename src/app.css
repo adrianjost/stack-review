@@ -3237,10 +3237,6 @@ a.check-item:hover {
   gap: 6px;
 }
 
-.merge-foot {
-  padding-top: 8px;
-  border-top: 1px solid var(--border-muted);
-}
 
 .btn.danger {
   color: var(--del);

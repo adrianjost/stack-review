@@ -1693,6 +1693,7 @@ function prInfo(pr) {
         ? `<button class="btn" data-act="pr-ready" data-number="${pr.number}" data-ready="${pr.isDraft}">${pr.isDraft ? 'Ready for review' : 'Convert to draft'}</button>`
         : ''
     }
+    ${pr.state === 'OPEN' && pr.can?.close ? '<button class="btn invisible danger" data-pr-act="merge" data-how="close" title="Close without merging; Reopen brings it back">Close</button>' : ''}
   </div>`
 }
 
@@ -3772,8 +3773,7 @@ function renderMergeBox() {
     ${pr.autoMerge ? `<div class="muted">Auto-merge (${esc(METHOD_NAMES[pr.autoMerge.method] ?? pr.autoMerge.method)}) turned on by ${esc(pr.autoMerge.by ?? 'someone')}</div>` : ''}
     ${pr.mergeState === 'BEHIND' && pr.can?.updateBranch ? '<div><button class="btn" data-pr-act="merge" data-how="update-branch">Update branch</button></div>' : ''}
     ${actions}
-    <div class="error" role="alert"></div>
-    ${pr.can?.close ? '<div class="merge-foot"><button class="btn invisible danger" data-pr-act="merge" data-how="close">Close pull request</button></div>' : ''}`
+    <div class="error" role="alert"></div>`
 }
 
 async function mergeAction(button) {
