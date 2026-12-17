@@ -68,6 +68,14 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* form controls don't inherit the page font on their own, and WebKit's defaults differ from Chrome's */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
 a {
   color: var(--accent);
   text-decoration: none;
@@ -87,7 +95,7 @@ a:hover {
   gap: 6px;
   height: 28px;
   padding: 0 12px;
-  font: 500 12px/1 inherit;
+  font: 500 12px/1 sans-serif;
   font-family: inherit;
   color: var(--text);
   background: var(--canvas);
@@ -149,7 +157,7 @@ a:hover {
   white-space: nowrap;
   height: 24px;
   padding: 0 10px;
-  font: 500 12px/1 inherit;
+  font: 500 12px/1 sans-serif;
   font-family: inherit;
   color: var(--muted);
   background: transparent;
@@ -750,7 +758,8 @@ tr.hunk td.heading {
   width: 22px;
   height: 20px;
   padding: 0;
-  font: 600 14px/20px inherit;
+  font: 600 14px/20px sans-serif;
+  font-family: inherit;
   color: #fff;
   background: var(--accent);
   border: 0;
@@ -821,7 +830,7 @@ textarea {
   width: 100%;
   min-height: 72px;
   padding: 8px 10px;
-  font: 13px/1.5 inherit;
+  font: 13px/1.5 sans-serif;
   font-family: inherit;
   color: var(--text);
   background: var(--bg);
@@ -864,7 +873,7 @@ textarea {
   overflow: hidden;
 }
 
-#submit strong {
+#submit > strong {
   display: block;
   padding: 0 12px 8px;
 }
@@ -2249,7 +2258,7 @@ body.commit-view #diff {
   box-sizing: border-box;
   min-height: 32px;
   padding: 6px 10px;
-  font: 13px/1.5 inherit;
+  font: 13px/1.5 sans-serif;
   font-family: inherit;
   color: var(--text);
   background: var(--bg);
