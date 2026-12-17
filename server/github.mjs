@@ -154,6 +154,9 @@ export const markNotificationRead = id => rest(`notifications/threads/${encodeUR
 
 /* one stack, for the review page */
 
+// gt submit posts (or writes into the description) a stack list linking each PR with this marker
+const GRAPHITE_STACK = /graphite\.(?:dev|com)\/github\/pr\/\S*utm_source=stack-comment/i
+
 const COMMENT_FIELDS = 'id createdAt url body bodyHTML viewerCanUpdate viewerCanDelete viewerDidAuthor author{login avatarUrl(size:40)}'
 
 // isRequired needs the PR's number, so the fields are built per PR
@@ -246,6 +249,7 @@ export function prExtras(pr) {
     queuePosition: pr.mergeQueueEntry?.position,
     autoMerge: pr.autoMergeRequest ? { method: pr.autoMergeRequest.mergeMethod, by: pr.autoMergeRequest.enabledBy?.login } : null,
     nativeStack: !!pr.stack,
+    graphiteStack: [pr.body, ...pr.comments.nodes.map(c => c.body)].some(b => GRAPHITE_STACK.test(b ?? '')),
     viewed: pr.files.nodes.filter(f => f.viewerViewedState === 'VIEWED').map(f => f.path),
     checks: (pr.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? []).map(toCheck),
     timeline: [...pr.comments.nodes.map(c => ({ kind: 'issue-comment', ...toComment(c) })), ...reviews].sort((a, b) => a.createdAt.localeCompare(b.createdAt)),

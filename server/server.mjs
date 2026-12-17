@@ -22,6 +22,7 @@ const STATIC = {
   '/inbox.js': ['inbox.js', 'text/javascript'],
   '/inbox.css': ['inbox.css', 'text/css'],
   '/badge.svg': ['badge.svg', 'image/svg+xml'],
+  '/mermaid.js': ['mermaid.js', 'text/javascript'],
 }
 const REPO = /^[\w.-]+\/[\w.-]+$/
 const GENERATED =
@@ -309,7 +310,7 @@ async function act(r, body) {
 const HEADERS = {
   'cache-control': 'no-store',
   'content-security-policy':
-    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: https://github.com https://*.githubusercontent.com; media-src https://github.com https://*.githubusercontent.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: https://github.com https://*.githubusercontent.com; media-src https://github.com https://*.githubusercontent.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'referrer-policy': 'no-referrer',
   'x-content-type-options': 'nosniff',
   'cross-origin-resource-policy': 'same-origin',

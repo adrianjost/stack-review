@@ -152,7 +152,7 @@ function select(branch) {
   shownHeavy = new Set()
   collapsed = new Set()
   expansions = new Map()
-  descriptionOpen = false
+  descriptionOpen = true
   commitView = null
   versionView = null
   versionsOpen = false
@@ -848,8 +848,36 @@ function laneTip(row) {
   ].filter(Boolean).join('\n')
 }
 
+// how the stack was made: GitHub's own stacks, gt submit, or plain PRs that target each other's branches
+function stackKind() {
+  const prs = state.rows.filter(r => r.pr).map(r => r.pr)
+  if (prs.some(p => p.nativeStack)) return ['github', 'GitHub stack', "A stack in GitHub's native stacked pull requests"]
+  if (prs.some(p => p.graphiteStack)) return ['graphite', 'Graphite stack', "Submitted with Graphite: Graphite's stack comment links these PRs"]
+  if (prs.length > 1) return ['branches', 'Branch stack', 'Found from base branches: each PR targets the branch of the PR below it']
+  return null
+}
+
+// what a PR wants from you: your requested review, your verdict, and what others wrote since you last did
+function yourStatus(pr) {
+  const me = state.viewer
+  if (!pr || !me) return ''
+  const mine = pr.reviewers?.find(r => r.name === me)?.state
+  const comments = [...(pr.timeline ?? []), ...(pr.threads ?? []).flatMap(t => t.comments)]
+  const last = comments.filter(c => c.author === me).map(c => c.createdAt).sort().at(-1)
+  // on your own PR everything others wrote counts until you answer; elsewhere only after you took part
+  const since = last ?? (pr.viewerDidAuthor ? '' : null)
+  const fresh = since === null ? 0 : comments.filter(c => c.author !== me && c.createdAt > since).length
+  return [
+    pr.state === 'OPEN' && mine === 'REQUESTED' ? '<span class="you review" title="Waiting for your review">Review</span>' : '',
+    mine === 'APPROVED' ? '<span class="you ok" title="You approved this PR">✓</span>' : '',
+    mine === 'CHANGES_REQUESTED' ? '<span class="you no" title="You requested changes">✕</span>' : '',
+    fresh ? `<span class="you new" title="${fresh} comment${fresh === 1 ? '' : 's'} or review${fresh === 1 ? '' : 's'} by others since you last wrote here">${fresh} new</span>` : '',
+  ].join('')
+}
+
 function renderStack() {
-  $('#stack-source').textContent = state.repo ? `· ${state.repo}` : ''
+  const kind = stackKind()
+  $('#stack-source').innerHTML = `${state.repo ? `· ${esc(state.repo)}` : ''}${kind ? ` <span class="stack-kind ${kind[0]}" title="${esc(kind[2])}">${kind[1]}</span>` : ''}`
   $('#stack').innerHTML = state.rows
     .map(row => {
       const pr = row.pr
@@ -866,7 +894,7 @@ function renderStack() {
         row.needsRestack ? `<span class="restack" title="Needs a restack: not based on its parent's latest commit">↻</span>` : ''
       }${row.dirty ? '<span class="restack" title="Uncommitted changes in the working tree">●</span>' : ''}${
         row.push ? `<span class="restack" title="${PUSH_TIP[row.push]}">${row.push === 'ahead' ? '↑' : '⇅'}</span>` : ''
-      }${stat}</div>`
+      }${yourStatus(pr)}${stat}</div>`
     })
     .join('')
 }
@@ -1075,8 +1103,61 @@ const cleanHtml = html =>
     FORBID_ATTR: ['style'],
   })
 
+/* mermaid: GitHub sends the diagram source in a placeholder its own renderer would fill */
+
+const mermaidSvgs = new Map()
+let mermaidLoad = null
+let mermaidIds = 0
+
+const loadMermaid = () =>
+  (mermaidLoad ??= new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = 'mermaid.js'
+    script.onload = () => {
+      window.mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: 'strict',
+        htmlLabels: false,
+        flowchart: { htmlLabels: false },
+        theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'default',
+        // a diagram may not restyle the page through its init directive
+        secure: ['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'htmlLabels', 'flowchart', 'theme', 'themeCSS', 'themeVariables', 'fontFamily'],
+      })
+      resolve(window.mermaid)
+    }
+    script.onerror = reject
+    document.head.append(script)
+  }))
+
+async function renderMermaid(el) {
+  el.dataset.drawn = 'pending'
+  const source = el.querySelector('[data-plain]')?.dataset.plain ?? el.querySelector('pre')?.textContent ?? el.textContent
+  try {
+    if (!mermaidSvgs.has(source)) {
+      const { svg } = await (await loadMermaid()).render(`mermaid-${++mermaidIds}`, source)
+      // mermaid's strict mode cleans labels; this pass keeps it to plain SVG plus its own styles
+      mermaidSvgs.set(source, DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true }, ADD_TAGS: ['style'] }))
+    }
+    const diagram = document.createElement('div')
+    diagram.className = 'mermaid-diagram'
+    diagram.innerHTML = mermaidSvgs.get(source)
+    el.replaceWith(diagram)
+  } catch {
+    el.dataset.drawn = 'failed' // the source stays readable
+  }
+}
+
+// GitHub sends its renderer's placeholder, or without repo context a highlighted or plain code block
+const MERMAID =
+  'section[data-type="mermaid"]:not([data-drawn]), .highlight-source-mermaid:not([data-drawn]), pre[lang="mermaid"]:not([data-drawn]):not(section[data-type="mermaid"] pre)'
+new MutationObserver(() => document.querySelectorAll(MERMAID).forEach(renderMermaid)).observe(document.body, {
+  childList: true,
+  subtree: true,
+})
+
 let descriptionHtml = null
-let descriptionOpen = false
+// the full description shows by default; long ones can be collapsed
+let descriptionOpen = true
 
 // attribution lines differ by design between PR bodies and commits, so they never count as a difference
 const TRAILER = /^(?:🤖 Generated with .*|Co-Authored-By: .*)$/gim
@@ -1174,7 +1255,7 @@ function sizeDescription() {
   section.classList.toggle('capped', overflows && !descriptionOpen)
   const toggle = section.querySelector('.description-toggle')
   toggle.hidden = !overflows
-  toggle.textContent = descriptionOpen ? 'Show less' : 'Show all'
+  toggle.textContent = descriptionOpen ? 'Collapse' : 'Show all'
 }
 
 let describing = null

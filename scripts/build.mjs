@@ -9,7 +9,7 @@ await rm(out, { recursive: true, force: true })
 await mkdir(out, { recursive: true })
 
 await build({
-  entryPoints: [`${src}/app.js`, `${src}/inbox.js`],
+  entryPoints: [`${src}/app.js`, `${src}/inbox.js`, `${src}/mermaid.js`],
   outdir: out,
   bundle: true,
   minify: true,
