@@ -17,7 +17,7 @@
     </aside>
     <main>
       <header class="inbox-bar">
-        <input id="filter" type="search" placeholder="Filter, or paste a PR link and press Enter" autocomplete="off" /><kbd class="keys" aria-hidden="true">/</kbd>
+        <input id="filter" type="search" placeholder="Filter, or open any PR: paste its link or type owner/repo#123" autocomplete="off" /><kbd class="keys" aria-hidden="true">/</kbd>
         <select id="repo-filter" aria-label="Repository"></select>
         <select id="sort" aria-label="Sort pull requests" title="Sort the PRs in every section"></select><kbd class="keys" aria-hidden="true">s</kbd>
         <span class="spacer"></span>
@@ -26,6 +26,7 @@
         <button class="btn" data-act="refresh" title="Refresh now">Refresh<kbd aria-hidden="true">r</kbd></button>
       </header>
       <div id="problem" role="alert" hidden></div>
+      <a id="open-pr" class="box open-pr" hidden></a>
       <div id="sections"></div>
     </main>
     <dialog id="editor">

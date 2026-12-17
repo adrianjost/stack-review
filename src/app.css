@@ -1650,6 +1650,22 @@ main {
   color: var(--accent);
 }
 
+.reviewer .unrequest {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin: -3px 0;
+  padding: 0;
+  font-size: 15px;
+  line-height: 1;
+  border-radius: 4px;
+}
+
+.reviewer .unrequest:hover {
+  color: var(--del);
+}
+
 .reviewer.approved i {
   background: var(--add);
 }

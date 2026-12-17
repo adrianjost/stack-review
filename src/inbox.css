@@ -379,3 +379,22 @@ kbd.keys {
   margin-left: -4px;
   color: var(--muted);
 }
+
+.open-pr {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  color: inherit;
+  text-decoration: none;
+  border-color: var(--accent);
+}
+
+.open-pr:hover {
+  background: var(--selected);
+}
+
+.open-pr kbd {
+  margin-left: auto;
+}

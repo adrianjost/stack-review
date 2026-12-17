@@ -1538,7 +1538,11 @@ function prDetails(pr) {
         pr.state === 'OPEN' && kind !== 'requested'
           ? `<button class="rerequest" data-act="rerequest" data-number="${pr.number}" data-name="${esc(r.name)}" title="Re-request review from ${esc(r.name)}" aria-label="Re-request review from ${esc(r.name)}">↻</button>`
           : ''
-      return `<div class="who reviewer ${kind}">${avatar({ avatarUrl: r.avatar })}<span class="name">${esc(r.name)}</span>${again}<i title="${esc(label)}" aria-label="${esc(label)}">${mark}</i></div>`
+      const drop =
+        pr.state === 'OPEN' && r.state === 'REQUESTED'
+          ? `<button class="rerequest unrequest" data-act="unrequest" data-number="${pr.number}" data-id="${esc(r.id ?? r.name)}" title="Remove the review request for ${esc(r.name)}" aria-label="Remove the review request for ${esc(r.name)}">×</button>`
+          : ''
+      return `<div class="who reviewer ${kind}">${avatar({ avatarUrl: r.avatar })}<span class="name">${esc(r.name)}</span>${again}${drop}<i title="${esc(label)}" aria-label="${esc(label)}">${mark}</i></div>`
     })
     .join('')
   const labels = (pr.labels ?? [])
@@ -2493,7 +2497,7 @@ async function updateReviewers(number, add, remove) {
     ...state,
     rows: state.rows.map(row => {
       if (row.pr?.number !== number) return row
-      const kept = (row.pr.reviewers ?? []).filter(r => !remove.includes(r.name)).map(r => (add.includes(r.name) ? { ...r, state: 'REQUESTED' } : r))
+      const kept = (row.pr.reviewers ?? []).filter(r => !remove.includes(r.id ?? r.name)).map(r => (add.includes(r.name) ? { ...r, state: 'REQUESTED' } : r))
       return { ...row, pr: { ...row.pr, reviewers: [...kept, ...add.filter(name => !kept.some(r => r.name === name)).map(name => ({ name, state: 'REQUESTED' }))] } }
     }),
   }
@@ -2684,6 +2688,7 @@ document.addEventListener('click', event => {
   }
   if (d.act === 'pr-ready') setReady(el)
   if (d.act === 'rerequest') updateReviewers(Number(d.number), [d.name], [])
+  if (d.act === 'unrequest') updateReviewers(Number(d.number), [], [d.id])
   if (d.act === 'reviewers' || d.act === 'labels') {
     if (picker) closePicker()
     else if (d.act === 'labels') openLabelPicker(el)

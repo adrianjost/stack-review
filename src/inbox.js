@@ -55,9 +55,18 @@ let focusKey = ''
 // items updated before the first visit count as seen, so day one doesn't start with everything unread
 const seenSince = stored('inbox-seen-since', null) ?? (store('inbox-seen-since', Date.now()), Date.now())
 
+// a bare number opens in the repository picked above, else the one most of the inbox is in
+function homeRepo() {
+  if (repoFilter) return repoFilter
+  const counts = new Map()
+  for (const item of (data.sections ?? []).flatMap(s => s.items)) counts.set(item.repo, (counts.get(item.repo) ?? 0) + 1)
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0]
+}
 const parsePr = text => {
   const m = text.match(/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/) ?? text.match(/graphite\.(?:com|dev)\/github\/pr\/([\w.-]+\/[\w.-]+)\/(\d+)/) ?? text.match(/^([\w.-]+\/[\w.-]+)#(\d+)$/)
-  return m && { repo: m[1], number: Number(m[2]) }
+  if (m) return { repo: m[1], number: Number(m[2]) }
+  const n = text.match(/^#?(\d{1,7})$/)
+  return n && homeRepo() ? { repo: homeRepo(), number: Number(n[1]) } : null
 }
 const reviewUrl = (repo, number) => `/review?repo=${encodeURIComponent(repo)}&pr=${number}&t=${encodeURIComponent(token)}`
 const keyOf = item => `${item.repo}#${item.number}`
@@ -191,6 +200,12 @@ function render() {
   $('#repo-filter').innerHTML = `<option value="">All repositories</option>${repos.map(r => `<option value="${esc(r)}"${r === repoFilter ? ' selected' : ''}>${esc(r)}</option>`).join('')}`
 
   const sections = sectionsShown()
+  const wanted = parsePr($('#filter').value.trim())
+  $('#open-pr').hidden = !wanted
+  if (wanted) {
+    $('#open-pr').href = reviewUrl(wanted.repo, wanted.number)
+    $('#open-pr').innerHTML = `<span>Open <strong>${esc(wanted.repo)}#${wanted.number}</strong> with its stack</span><kbd class="keys">↵</kbd>`
+  }
   $('#nav-list').innerHTML = sections
     .map(s => `<button class="nav-item" data-goto="${esc(s.key)}"><span>${esc(s.title)}</span><span class="muted">${s.shown}</span></button>`)
     .join('')

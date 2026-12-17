@@ -178,7 +178,7 @@ const stackFields = n =>
   `... on CheckRun{name status conclusion detailsUrl isRequired(pullRequestNumber:${Number(n)}) checkSuite{workflowRun{databaseId}}} ` +
   `... on StatusContext{context state targetUrl description isRequired(pullRequestNumber:${Number(n)})}}}}}}} ` +
   'author{login avatarUrl(size:40)} body bodyHTML reviewDecision additions deletions labels(first:20){nodes{name color description}} ' +
-  'reviewRequests(first:20){nodes{requestedReviewer{... on User{login avatarUrl(size:40)} ... on Bot{login avatarUrl(size:40)} ... on Mannequin{login avatarUrl(size:40)} ... on Team{name avatarUrl(size:40)}}}} ' +
+  'reviewRequests(first:20){nodes{requestedReviewer{... on User{login avatarUrl(size:40)} ... on Bot{login avatarUrl(size:40)} ... on Mannequin{login avatarUrl(size:40)} ... on Team{name combinedSlug avatarUrl(size:40)}}}} ' +
   'latestReviews(first:20){nodes{state author{login avatarUrl(size:40)}}} latestOpinionatedReviews(first:20){nodes{state author{login avatarUrl(size:40)}}} ' +
   'reviewThreads(first:100){nodes{id isResolved isOutdated viewerCanResolve viewerCanUnresolve path line startLine originalLine subjectType diffSide ' +
   `comments(last:50){nodes{${COMMENT_FIELDS}}}}}`
@@ -280,7 +280,8 @@ export function reviewersOf(pr) {
     // a re-requested review shows as requested again
     ...pr.reviewRequests.nodes.flatMap(r => {
       const name = r.requestedReviewer?.login ?? r.requestedReviewer?.name
-      return name ? [{ name, state: 'REQUESTED', avatar: r.requestedReviewer.avatarUrl }] : []
+      // id: what GitHub takes to remove the request, org/team for a team
+      return name ? [{ name, id: r.requestedReviewer.combinedSlug ?? name, state: 'REQUESTED', avatar: r.requestedReviewer.avatarUrl }] : []
     }),
     // an approval stays visible when the reviewer comments afterwards
     ...[...pr.latestOpinionatedReviews.nodes, ...pr.latestReviews.nodes].flatMap(r => (r.author ? [{ name: r.author.login, state: r.state, avatar: r.author.avatarUrl }] : [])),
@@ -289,8 +290,10 @@ export function reviewersOf(pr) {
 
 /* actions from the review page */
 
-const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/
+// _ appears in Enterprise Managed User logins (handle_shortcode)
+const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,38})$/
 const NODE_ID = /^[A-Za-z0-9_=-]{1,200}$/
+const TEAM = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9_.-]{1,100}$/
 
 async function ghPr(repo, args) {
   const result = await run('gh', ['pr', ...args, '-R', repo])
@@ -300,8 +303,10 @@ async function ghPr(repo, args) {
 export const setReady = (repo, number, ready) => ghPr(repo, ['ready', String(number), ...(ready ? [] : ['--undo'])])
 
 export function setReviewers(repo, number, add, remove) {
-  add = add.filter(l => LOGIN.test(l)).slice(0, 15)
-  remove = remove.filter(l => LOGIN.test(l))
+  // refused rather than skipped, so the page puts the reviewer back and says why
+  const bad = [...add.filter(l => !LOGIN.test(l)), ...remove.filter(l => !LOGIN.test(l) && !TEAM.test(l))]
+  if (bad.length) return { ok: false, message: `${bad.map(String).join(', ')} is not a GitHub login or org/team.` }
+  add = add.slice(0, 15)
   if (!add.length && !remove.length) return { ok: true }
   return ghPr(repo, ['edit', String(number), ...(add.length ? ['--add-reviewer', add.join(',')] : []), ...(remove.length ? ['--remove-reviewer', remove.join(',')] : [])])
 }
