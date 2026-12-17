@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { claudeState, commentsForPrompt, signIn } from '../server/ai.mjs'
+import { claudeState, commentsForPrompt, parseNotes, signIn } from '../server/ai.mjs'
 
 // a stand-in `claude` that talks like Claude Code's sign-in: status from a file, login takes a pasted code
 const bin = mkdtempSync(join(tmpdir(), 'stack-review-ai-'))
@@ -76,4 +76,18 @@ test('the PR comments go to Claude once, and later only new ones', () => {
   const later = commentsForPrompt(pr, new Set(first.ids))
   assert.deepEqual(later.ids, ['t2'])
   assert.match(later.text, /^New comments on the PR since your last answer:\n- On `a\.vue` lines 7–9 \(resolved\), @vomira/)
+})
+
+test("Claude's notes come out of the answer, and an unfinished one is cut off while it streams", () => {
+  const answer = 'Two things.\n\n~~~note ./src/a.vue:9-7\nWhy a grid?\n```css\ndisplay: flex;\n```\n~~~\n\nAnd:\n~~~note src/b scss/c.scss:4\nUnused.\n~~~\nThat is all.'
+  assert.deepEqual(parseNotes(answer), {
+    text: 'Two things.\n\nAnd:\n\nThat is all.',
+    notes: [
+      { path: 'src/a.vue', start: 7, line: 9, body: 'Why a grid?\n```css\ndisplay: flex;\n```' },
+      { path: 'src/b scss/c.scss', start: 4, line: 4, body: 'Unused.' },
+    ],
+  })
+  assert.equal(parseNotes('Look:\n~~~note src/a.vue:3\nHalf a no').text, 'Look:')
+  assert.equal(parseNotes('Look:\n~~~not').text, 'Look:')
+  assert.equal(parseNotes('About 3 ~ 4').text, 'About 3 ~ 4')
 })

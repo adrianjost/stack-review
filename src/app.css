@@ -1359,6 +1359,28 @@ body:has(#comments-panel:not([hidden]), #ai-panel:not([hidden])) #panel-resize {
   display: none;
 }
 
+#ai-lines[hidden] {
+  display: none;
+}
+
+#ai-lines .ai-about {
+  cursor: default;
+}
+
+.ai-notes {
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.ai-about.dismissed {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.comment.claude-note {
+  border-style: dashed;
+}
+
 .ai-actions {
   display: flex;
   justify-content: flex-end;

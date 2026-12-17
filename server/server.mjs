@@ -6,7 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { askClaude, checkout, claudeState, commentsForPrompt, diffForPrompt, inLane, installClaude, signIn } from './ai.mjs'
+import { askClaude, checkout, claudeState, commentsForPrompt, diffForPrompt, inLane, installClaude, parseNotes, signIn } from './ai.mjs'
 import { cleanUp } from './cleanup.mjs'
 import { changesFor, commentableLines, diffFor, fileFor, interdiffFor, isCloned, repoDir, syncRefs } from './git.mjs'
 import * as gh from './github.mjs'
@@ -358,6 +358,14 @@ async function act(r, body) {
     case 'ask-stop':
       running.get(`chat:${repo}#${r.key.match(/#(\d+)$/)[1]}`)?.stop()
       return { ok: true }
+    case 'ask-note': {
+      const c = chatOf(repo, Number(r.key.match(/#(\d+)$/)[1]))
+      // a running answer publishes the conversation as it was when asked
+      if (running.has(c.key)) return { ok: false, message: 'Claude is still answering.' }
+      const messages = (c.data?.messages ?? []).map(m => (m.notes?.some(n => n.id === body.id) ? { ...m, notes: m.notes.map(n => (n.id === body.id ? { ...n, dismissed: true } : n)) } : m))
+      publish(c, { ...c.data, messages })
+      return { ok: true }
+    }
     case 'ask-new': {
       const c = chatOf(repo, Number(r.key.match(/#(\d+)$/)[1]))
       if (running.has(c.key)) return { ok: false, message: 'Claude is still answering.' }
@@ -467,12 +475,19 @@ ${about.code ?? ''}
       const cwd = await checkout(ctx.dir, head)
       if (job.stopped) return { error: 'Stopped.' }
       update({ activity: 'Thinking…' })
-      job.run = askClaude({ cwd, prompt: intro + comments.text + lines + question, session, onUpdate: update })
+      // a note block shows once it's complete, as a note; while it streams it's left out
+      const onUpdate = patch => update(patch.text === undefined ? patch : { ...patch, text: parseNotes(patch.text).text })
+      job.run = askClaude({ cwd, prompt: intro + comments.text + lines + question, session, onUpdate })
       return job.run.done
     })
     session = answer.session ?? session
-    const html = result.text && !result.error ? await gh.markdown(result.text, repo) : ''
-    Object.assign(answer, { text: result.text ?? '', html, error: result.error ?? '', running: false, activity: '' })
+    const { text, notes } = parseNotes(result.error ? '' : (result.text ?? ''))
+    const html = text ? await gh.markdown(text, repo) : ''
+    // notes are on the new version of this PR's files, shown on its lines in the app
+    const placed = await Promise.all(
+      notes.slice(0, 30).map(async (n, i) => ({ id: `${answer.id}-${i}`, branch: row.branch, side: 'new', ...n, html: await gh.markdown(n.body, repo).catch(() => '') })),
+    )
+    Object.assign(answer, { text: result.error ? (result.text ?? '') : text, html, notes: placed, error: result.error ?? '', running: false, activity: '' })
     // the panel turns to setting Claude Code up
     if (result.setup && !settingUp()) publish(claude, { state: result.setup }, false)
     if (!result.error) c.data = { ...c.data, session, head, seen: [...seen, ...comments.ids] }

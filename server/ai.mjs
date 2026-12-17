@@ -79,11 +79,36 @@ const SIGNED_OUT = /authenticat|log ?in|oauth|credential/i
 // session the app was started from (CLAUDECODE, CLAUDE_CODE_*) change how the CLI signs in
 const env = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => key === 'CLAUDE_CODE_OAUTH_TOKEN' || !/^(ANTHROPIC_|CLAUDE_CODE_|CLAUDECODE$|CLAUDE_AGENT_SDK)/.test(key)))
 
+// Claude's notes on lines stay in the app: nothing here or in the app posts them
+const NOTES_PROMPT = `You can leave notes on lines of the pull request for the reviewer, like review comments. They stay in the reviewer's review app and are never posted to GitHub.
+Write each note as its own block in your answer, with the file's path from the repository root and line numbers of the file as it is at the head commit:
+~~~note path/to/file.ext:12-14
+What to say about these lines, in Markdown.
+~~~
+Use one number for a single line. Prefer lines the diff changes. Leave notes when the reviewer asks for a review or for comments on lines, or when something on specific lines needs attention; say in your answer what they are about.`
+
+const NOTE = /^~~~note[ \t]+(.+?):(\d+)(?:[-–](\d+))?[ \t]*\n([\s\S]*?)\n~~~[ \t]*$/gm
+
+/** Takes Claude's note blocks out of an answer; an unfinished block at the end of a streamed answer is cut off. */
+export function parseNotes(text) {
+  const notes = []
+  let rest = text.replace(NOTE, (_, path, from, to, body) => {
+    const [start, line] = [Number(from), Number(to ?? from)].sort((a, b) => a - b)
+    if (body.trim()) notes.push({ path: path.replace(/^\.?\//, ''), start, line, body: body.trim() })
+    return ''
+  })
+  const open = rest.search(/^~~~note\b/m)
+  if (open >= 0) rest = rest.slice(0, open)
+  // the start of a marker, not yet streamed in full
+  rest = rest.replace(/(?:^|\n)~{1,3}(?:n(?:o(?:t)?)?)?$/, '')
+  return { text: rest.replace(/\n{3,}/g, '\n\n').trim(), notes }
+}
+
 /** Runs one question; onUpdate gets { session, text, activity } as they change. */
 export function askClaude({ cwd, prompt, session, onUpdate }) {
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']
   // only reading and searching the checkout: no commands, web, MCP servers or the user's settings and permissions
-  args.push('--restricted', '--strict-mcp-config', '--tools', 'Read,Grep,Glob', '--permission-mode', 'dontAsk')
+  args.push('--restricted', '--strict-mcp-config', '--tools', 'Read,Grep,Glob', '--permission-mode', 'dontAsk', '--append-system-prompt', NOTES_PROMPT)
   if (session) args.push('--resume', session)
   const child = spawn('claude', args, { cwd, env: env(), stdio: ['pipe', 'pipe', 'pipe'] })
   let stopped = false

@@ -586,6 +586,37 @@ function noteBox(thread, inReview) {
     </div>`
 }
 
+/* Claude's notes on this PR's lines, from its answers (parseNotes in server/ai.mjs): kept in the app, never posted */
+
+const claudeNotes = () => chat.messages.flatMap(m => m.notes ?? []).filter(n => !n.dismissed && n.branch === selected)
+const noteById = id => chat.messages.flatMap(m => m.notes ?? []).find(n => n.id === id)
+let renderedNotes = new Set()
+
+function claudeNoteCard(n) {
+  const id = `data-claude-note="${esc(n.id)}"`
+  return `<div class="comment gh claude-note" ${id}>
+    <div class="comment-head"><strong>Claude</strong><span class="badge local" title="Kept in this app on your Mac, never posted to GitHub">Only on this Mac</span><span>on ${rangeLabel(n)}</span><span class="spacer"></span><span class="head-actions">
+      <button class="btn invisible" data-claude-act="reply" ${id} title="Ask Claude about these lines">Reply</button>
+      <button class="btn invisible" data-claude-act="use" ${id} title="Start a review comment of yours with this note">Use as my comment</button>
+      <button class="btn invisible" data-claude-act="dismiss" ${id}>Dismiss</button></span></div>
+    <div class="gh-comment"><div class="markdown">${n.html ? cleanHtml(n.html) : esc(n.body)}</div></div></div>`
+}
+
+function strandedNotes(path, isRendered) {
+  const stranded = claudeNotes().filter(n => n.path === path && !isRendered(n))
+  return stranded.length ? `<div class="stranded"><div class="stranded-head">Claude's notes on lines that are not in this diff</div>${stranded.map(claudeNoteCard).join('')}</div>` : ''
+}
+
+// files whose notes changed are drawn again
+let shownNotes = []
+function paintNotes() {
+  const now = claudeNotes()
+  if (now.map(n => n.id).join() === shownNotes.map(n => n.id).join()) return
+  const paths = new Set([...shownNotes, ...now].map(n => n.path))
+  shownNotes = now
+  for (const path of paths) if (files.some(f => f.path === path)) rerenderFile(path)
+}
+
 function strandedThreads(path, isRendered, openOnly = false) {
   const stranded = threadList().filter(t => !t.file && t.path === path && !isRendered(t) && !(openOnly && t.resolved))
   if (!stranded.length) return ''
@@ -607,6 +638,11 @@ function threadRows(path, targets, colspan) {
       renderedThreads.add(thread.id)
       html += row(threadCard(thread), target.side)
     }
+    if (at.side === 'new')
+      for (const n of claudeNotes().filter(n => n.path === path && n.line === at.line)) {
+        renderedNotes.add(n.id)
+        html += row(claudeNoteCard(n), 'new')
+      }
     for (const comment of comments.filter(c => c.kind !== 'thread' && sameTarget(c, at))) {
       if (composerAt(at)) continue
       html += row(pendingCard(comment, comments.indexOf(comment)), target.side)
@@ -696,9 +732,10 @@ function fileOverlay(path) {
 function fileBody(file) {
   renderedTargets = new Set()
   renderedThreads = new Set()
+  renderedNotes = new Set()
   const top = fileComments(file.path)
   const body = fileBodyInner(file)
-  return top + strandedComments(file.path, c => renderedTargets.has(targetKey(c))) + strandedThreads(file.path, t => renderedThreads.has(t.id)) + body
+  return top + strandedComments(file.path, c => renderedTargets.has(targetKey(c))) + strandedThreads(file.path, t => renderedThreads.has(t.id)) + strandedNotes(file.path, n => renderedNotes.has(n.id)) + body
 }
 
 function svgPreview(file) {
@@ -2346,7 +2383,7 @@ document.addEventListener('click', event => {
   const head = t.closest('.file-head')
   const headToggle =
     head && !t.closest('button, label, input, a') && window.getSelection()?.isCollapsed !== false ? head.querySelector('[data-collapse]') : null
-  const el = headToggle ?? t.closest('[data-uncommitted],[data-branch],[data-nav],[data-format],[data-act],[data-show],[data-expand],[data-collapse],[data-copy],[data-file-comment],[data-goto],[data-edit],[data-remove],[data-jump],[data-describe-edit],[data-send-now],[data-remove-at],[data-thread-act],[data-commit],[data-version],[data-ai-use],[data-ai-jump]')
+  const el = headToggle ?? t.closest('[data-uncommitted],[data-branch],[data-nav],[data-format],[data-act],[data-show],[data-expand],[data-collapse],[data-copy],[data-file-comment],[data-goto],[data-edit],[data-remove],[data-jump],[data-describe-edit],[data-send-now],[data-remove-at],[data-thread-act],[data-commit],[data-version],[data-ai-use],[data-ai-jump],[data-claude-act],[data-claude-jump]')
   if (!t.closest('#submit') && !t.closest('[data-act="review"]')) $('#submit').hidden = true
   if (!el) return
   const d = el.dataset
@@ -2456,6 +2493,15 @@ document.addEventListener('click', event => {
   if (d.act === 'ai-new') runAction({ type: 'ask-new' }).then(r => chatNote(r.ok ? '' : r.message), () => chatNote('The review server did not answer.'))
   if (d.act === 'ask-ai') askAboutLines(composerFor(el))
   if (d.aiUse) useAnswer(Number(d.aiUse))
+  if (d.claudeAct) claudeNoteAct(el)
+  if (d.act === 'ai-lines-clear') {
+    chatAbout = null
+    renderChatAbout()
+  }
+  if (d.claudeJump) {
+    const n = noteById(d.claudeJump)
+    if (n) jumpTo({ branch: n.branch, path: n.path, side: 'new', line: n.line })
+  }
   if (d.aiJump) {
     const about = chat.messages[Number(d.aiJump)]?.about
     if (about) jumpTo({ branch: about.branch, path: about.path, side: about.side, line: about.line })
@@ -2849,6 +2895,7 @@ async function pollChat() {
       if (next.version === chat.version) continue
       chat = { ...next, messages: next.messages ?? [] }
       renderChat()
+      paintNotes()
     } catch {
       await new Promise(resolve => setTimeout(resolve, 3000))
     }
@@ -2943,8 +2990,11 @@ function chatItem(m, i) {
   const body = m.html ? `<div class="markdown">${cleanHtml(m.html)}</div>` : m.text ? `<div class="ai-text">${esc(m.text)}</div>` : ''
   const activity = m.running ? `<div class="ai-activity">${esc(m.activity || 'Writing…')}</div>` : ''
   const error = m.error ? `<div class="ai-error">${esc(m.error)}${m.fix ? `<code>${esc(m.fix)}</code>` : ''}</div>` : ''
+  const notes = m.notes?.length
+    ? `<div class="ai-meta ai-notes"><span class="muted">Notes on</span>${m.notes.map(n => `<button class="ai-about${n.dismissed ? ' dismissed' : ''}" data-claude-jump="${esc(n.id)}" title="${n.dismissed ? 'Dismissed; show these lines' : 'Show this note'}">${esc(n.path.split('/').pop())} · ${esc(rangeLabel(n))}</button>`).join('')}</div>`
+    : ''
   const use = !m.running && !m.error && m.text ? `<div class="ai-actions"><button class="btn invisible" data-ai-use="${i}" title="Start a review comment with this answer">Use as comment</button></div>` : ''
-  return `<div class="ai-msg claude">${body}${activity}${error}${use}</div>`
+  return `<div class="ai-msg claude">${body}${notes}${activity}${error}${use}</div>`
 }
 
 function renderChat() {
@@ -2970,12 +3020,46 @@ async function ask(question, about) {
   return !!result?.ok
 }
 
+// a reply to a note asks about its lines
+let chatAbout = null
+function renderChatAbout() {
+  const box = $('#ai-lines')
+  box.hidden = !chatAbout
+  box.innerHTML = chatAbout ? `<span class="muted">About</span><span class="ai-about">${esc(chatAbout.path.split('/').pop())} · ${esc(rangeLabel(chatAbout))}</span><button class="btn icon invisible" data-act="ai-lines-clear" title="Ask about the whole PR" aria-label="Ask about the whole PR">✕</button>` : ''
+}
+
 async function sendQuestion() {
   const input = $('#ai-input')
   const question = input.value.trim()
   if (!question) return input.focus()
+  const about = chatAbout?.branch === selected ? chatAbout : undefined
   input.value = ''
-  if (!(await ask(question))) input.value = question
+  chatAbout = null
+  renderChatAbout()
+  if (await ask(question, about)) return
+  input.value = question
+  chatAbout = about ?? null
+  renderChatAbout()
+}
+
+function claudeNoteAct(button) {
+  const n = noteById(button.dataset.claudeNote)
+  if (!n) return
+  const lines = { path: n.path, side: 'new', start: n.start, line: n.line }
+  if (button.dataset.claudeAct === 'reply') {
+    chatAbout = { ...lines, branch: n.branch, code: codeAt(lines) }
+    openChat()
+    renderChatAbout()
+  }
+  // the note becomes your own draft: it's posted only with your review
+  if (button.dataset.claudeAct === 'use') openComposer({ ...lines, text: n.body })
+  if (button.dataset.claudeAct === 'dismiss') {
+    button.disabled = true
+    runAction({ type: 'ask-note', id: n.id }).then(
+      r => r.ok || ((button.disabled = false), showTip(button, r.message)),
+      () => ((button.disabled = false), showTip(button, 'The review server did not answer')),
+    )
+  }
 }
 
 function askAboutLines(composer) {
@@ -3323,3 +3407,6 @@ document.addEventListener('input', event => {
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !$('#merge').hidden) $('#merge').hidden = true
 })
+
+// Claude's notes show on the diff without opening the panel
+pollChat()
