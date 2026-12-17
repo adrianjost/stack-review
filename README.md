@@ -66,6 +66,7 @@ npm install
 npm test
 npm start            # server + browser, without the app
 npm run app          # builds build/Stack Review.app and the release zip
+npm run install-app  # builds the app, replaces the one in /Applications and opens it
 ```
 
 Debugging the app: `STACK_REVIEW_OPEN='/review?repo=o/r&pr=1' "build/Stack Review.app/Contents/MacOS/Stack Review" --snapshot /tmp/shot.png` starts on that page and saves a screenshot; page errors go to stderr. Safari's Develop menu can inspect the app's pages.

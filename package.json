@@ -10,7 +10,8 @@
     "build": "node scripts/build.mjs",
     "start": "node bin/stack-review.mjs",
     "test": "node --test test/*.test.mjs",
-    "app": "sh scripts/build-app.sh"
+    "app": "sh scripts/build-app.sh",
+    "install-app": "sh scripts/install-app.sh"
   },
   "devDependencies": {
     "diff": "9.0.0",
