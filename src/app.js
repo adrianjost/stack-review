@@ -124,7 +124,35 @@ const composerAt = target => composers.find(c => !c.replyTo && sameTarget(c, tar
 const composerFor = el => composers.find(c => boxKey(c) === el?.closest?.('.composer')?.dataset.box)
 const lastBox = () => composers.findLast(c => !c.replyTo)
 let shownHeavy = new Set()
-let collapsed = new Set()
+/** A Set kept in localStorage under `key`, so folds survive a reload; the newest `limit` entries are kept. */
+class SavedSet extends Set {
+  constructor(key, limit = 500) {
+    super(stored(key, []))
+    Object.assign(this, { key, limit })
+  }
+  add(value) {
+    super.delete(value)
+    super.add(value)
+    while (this.key && this.size > this.limit) super.delete(this.values().next().value)
+    if (this.key) store(this.key, [...this])
+    return this
+  }
+  delete(value) {
+    const had = super.delete(value)
+    if (had && this.key) store(this.key, this.size ? [...this] : undefined)
+    return had
+  }
+  /** Replaces every entry at once, as the fold-all actions do. */
+  reset(values) {
+    super.clear()
+    for (const v of values) super.add(v)
+    store(this.key, this.size ? [...this] : undefined)
+    return this
+  }
+}
+
+// files folded per PR: a path, or open:<path> for a viewed file you opened again
+let collapsed = new SavedSet(`folded:${selected}`)
 let expansions = new Map()
 let previews = new Map()
 let pending = new Map()
@@ -158,7 +186,7 @@ function select(branch) {
   selected = branch
   history.replaceState(null, '', `${location.search}#branch=${encodeURIComponent(branch)}`)
   shownHeavy = new Set()
-  collapsed = new Set()
+  collapsed = new SavedSet(`folded:${branch}`)
   expansions = new Map()
   descriptionOpen = true
   commitView = null
@@ -558,7 +586,8 @@ function changesHtml(diff) {
 }
 
 const threadList = () => selectedRow()?.pr?.threads ?? []
-const openResolved = new Set()
+// resolved threads you unfolded, across the stack (thread ids are unique)
+const openResolved = new SavedSet(`open-threads:${prNumber}`, 300)
 const threadErrors = new Map()
 let renderedThreads = new Set()
 const threadLine = t => t.line ?? t.originalLine ?? 1
@@ -815,7 +844,8 @@ function threadRows(path, targets, colspan) {
     }
     const box = composerAt(at)
     if (box) html += row(composerBox(box), target.side)
-    if (peek && sameTarget(peek.at, at)) html += `<tr class="thread"><td colspan="${colspan}">${peekCard()}</td></tr>`
+    // full width so code stays readable, but pushed to the column that was clicked in split view
+    if (peek && sameTarget(peek.at, at)) html += `<tr class="thread"><td colspan="${colspan}"${colspan === 4 && at.side === 'new' ? ' class="peek-right"' : ''}>${peekCard()}</td></tr>`
   }
   return html
 }
@@ -2682,7 +2712,7 @@ document.addEventListener('click', event => {
     if (!file) return
     const wasClosed = isCollapsed(file)
     if (event.altKey) {
-      collapsed = new Set(wasClosed ? files.filter(isViewed).map(f => `open:${f.path}`) : files.map(f => f.path))
+      collapsed.reset(wasClosed ? files.filter(isViewed).map(f => `open:${f.path}`) : files.map(f => f.path))
       renderAll()
       scrollToFile(file.path)
       return
@@ -2842,7 +2872,7 @@ document.addEventListener('click', event => {
     syncChanges()
   } else if (d.act === 'collapse-all') {
     const allClosed = files.every(isCollapsed)
-    collapsed = new Set(allClosed ? files.filter(isViewed).map(f => `open:${f.path}`) : files.map(f => f.path))
+    collapsed.reset(allClosed ? files.filter(isViewed).map(f => `open:${f.path}`) : files.map(f => f.path))
     renderAll()
   }
   if (d.act === 'review') {

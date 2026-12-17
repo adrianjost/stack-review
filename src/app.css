@@ -3646,6 +3646,10 @@ body.cmd-held .peek td.peek-code {
   max-width: 1000px;
 }
 
+.peek-right > .comment.peek {
+  margin-left: auto;
+}
+
 .peek .peek-path {
   margin-left: 8px;
   color: var(--muted);
