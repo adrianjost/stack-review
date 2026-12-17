@@ -131,14 +131,21 @@ function blockHtml(block) {
   const at = label && blockValue(block, value, dir)
   const authors = [...new Map(block.map(i => [i.author, i.avatar])).entries()]
   const who = authors.length === 1 ? authors[0][0] : `${authors.length} people`
-  return `<div class="stack-block">
-    <a class="stack-head" href="${esc(reviewUrl(first.repo, first.number))}" title="Open the lowest of these PRs">
-      <span class="avatars" title="${esc(authors.map(([name]) => name).join(', '))}">${authors.map(([, url]) => avatar(url)).join('')}</span>
-      <span class="pr-main"><span class="pr-title"><span class="stack-icon">≡</span>${esc(prefix.replace(/[\s:|/–—-]+$/, '') || 'Stack')}</span>
-        <span class="pr-meta muted">${esc(who)} · ${esc(first.repo)} · ${block.length} of its ${first.stack.size} PRs</span></span>
-      ${at ? `<span class="pr-time muted" title="${esc(`${label} ${new Date(at).toLocaleString()}`)}">${ago(Date.parse(at))}</span>` : ''}
-    </a>
-    ${block.map(item => prRow(item, prefix, authors.length > 1)).join('')}
+  // collapsed per stack (its lowest PR), so it stays collapsed as PRs are added on top
+  const key = `stack:${first.repo}#${first.stack.root}`
+  const closed = collapsed.has(key)
+  const updated = closed ? block.filter(isUnread).length : 0
+  return `<div class="stack-block${closed ? ' closed' : ''}">
+    <div class="stack-head">
+      <button type="button" class="stack-toggle" data-toggle="${esc(key)}" aria-expanded="${!closed}" title="${closed ? 'Show' : 'Hide'} this stack's PRs"><span class="chevron-icon">›</span></button>
+      <a class="stack-link" href="${esc(reviewUrl(first.repo, first.number))}" title="Open the lowest of these PRs">
+        <span class="avatars" title="${esc(authors.map(([name]) => name).join(', '))}">${authors.map(([, url]) => avatar(url)).join('')}</span>
+        <span class="pr-main"><span class="pr-title"><span class="stack-icon">≡</span>${esc(prefix.replace(/[\s:|/–—-]+$/, '') || 'Stack')}</span>
+          <span class="pr-meta muted">${esc(who)} · ${esc(first.repo)} · ${block.length} of its ${first.stack.size} PRs${updated ? ` · <span class="updated">${updated} updated</span>` : ''}</span></span>
+        ${at ? `<span class="pr-time muted" title="${esc(`${label} ${new Date(at).toLocaleString()}`)}">${ago(Date.parse(at))}</span>` : '<span></span>'}
+      </a>
+    </div>
+    ${closed ? '' : block.map(item => prRow(item, prefix, authors.length > 1)).join('')}
   </div>`
 }
 
@@ -318,6 +325,7 @@ document.addEventListener('click', event => {
   }
   const toggle = t.closest('[data-toggle]')
   if (toggle) {
+    event.preventDefault()
     const key = toggle.dataset.toggle
     if (!collapsed.delete(key)) collapsed.add(key)
     store('inbox-collapsed', [...collapsed])

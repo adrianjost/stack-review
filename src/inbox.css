@@ -325,18 +325,52 @@ body.inbox-page {
 
 .stack-head {
   display: grid;
-  grid-template-columns: 8px auto minmax(0, 1fr) 36px;
+  grid-template-columns: 8px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
-  padding: 8px 12px;
+  padding: 0 12px;
   color: var(--text);
   background: var(--canvas);
 }
 
-/* the dot column stays empty, so avatars and titles line up with single PRs */
-.stack-head > .avatars {
-  grid-column: 2;
-  display: flex;
+/* the chevron sits over the unread-dot column, so avatars and titles line up with single PRs */
+.stack-toggle {
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin: 0 -7px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+
+.stack-toggle:hover {
+  background: var(--border-muted);
+}
+
+.stack-block.closed .chevron-icon {
+  transform: none;
+}
+
+.stack-link {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  color: inherit;
+}
+
+.stack-link:hover {
+  text-decoration: none;
+}
+
+.stack-head .updated {
+  color: var(--accent);
 }
 
 .stack-head:hover {
