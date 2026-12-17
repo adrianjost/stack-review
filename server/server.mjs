@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { applyRecent } from './recent.mjs'
 import { askClaude, checkout, claudeState, commentsForPrompt, diffForPrompt, inLane, installClaude, parseNotes, signIn } from './ai.mjs'
 import { cleanUp } from './cleanup.mjs'
+import { definitionFor, openInEditor } from './definition.mjs'
 import { changesFor, commentableLines, diffFor, fileFor, interdiffFor, isCloned, repoDir, syncRefs } from './git.mjs'
 import * as gh from './github.mjs'
 import { APP, CACHE } from './github.mjs'
@@ -677,6 +678,11 @@ const server = http.createServer(async (req, res) => {
     if (!REPO.test(repo) || !Number.isInteger(number) || number < 1) return send(res, 400, { error: 'repo and pr are required' })
     const r = stack(repo, number)
     if (url.pathname === '/state') return send(res, 200, await serve(r, since, q.get('force') === '1'))
+    if (url.pathname === '/open-editor' && req.method === 'POST') {
+      const { path, line, name } = await readBody(req, 4096)
+      if (typeof path !== 'string' || !path || path.startsWith('/') || path.split('/').includes('..') || !Number.isInteger(line)) return send(res, 400, { error: 'bad file' })
+      return send(res, 200, await openInEditor(repo, path, line, name))
+    }
     if (url.pathname === '/chat') return send(res, 200, await serve(chatOf(repo, number), since, false))
     if (url.pathname === '/action' && req.method === 'POST') {
       const result = await act(r, await readBody(req, 1024 * 1024)).catch(error => ({ ok: false, message: String(error.message ?? error) }))
@@ -694,6 +700,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/interdiff') return send(res, 200, await interdiffFor(ctx, q))
     if (url.pathname === '/changes') return send(res, 200, await changesFor(ctx, q))
     if (url.pathname === '/file') return send(res, 200, await fileFor(ctx, q))
+    if (url.pathname === '/definition') return send(res, 200, await definitionFor(ctx, repo, q))
     send(res, 404, { error: 'not found' })
   } catch (error) {
     send(res, 500, { error: String(error.message ?? error) })

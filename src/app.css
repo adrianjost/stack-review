@@ -1056,6 +1056,7 @@ div.hl-edit textarea::selection {
 .viewed-toggle kbd,
 .side-head kbd,
 .keys kbd,
+.def-hint kbd,
 kbd.keys {
   display: inline-block;
   min-width: 16px;
@@ -3623,4 +3624,69 @@ section[data-type='mermaid'] .js-render-enrichment-loader {
 ::highlight(find-current) {
   background-color: #ff9632;
   color: #1f2328;
+}
+
+/* ⌘-click definition peek, under the clicked line */
+.def-hint {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.def-hint kbd {
+  margin: 0 4px 0 0;
+}
+
+body.cmd-held #diff td.code,
+body.cmd-held .peek td.peek-code {
+  cursor: pointer;
+}
+
+.comment.peek {
+  max-width: 1000px;
+}
+
+.peek .peek-path {
+  margin-left: 8px;
+  color: var(--muted);
+  font: 12px var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.peek .peek-msg {
+  padding: 10px 12px;
+  color: var(--muted);
+}
+
+.peek .peek-body {
+  max-height: 360px;
+  overflow: auto;
+  border-top: 1px solid var(--border-muted);
+}
+
+.peek .peek-body table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 12px/20px var(--mono);
+  tab-size: 4;
+}
+
+.peek td.peek-ln {
+  width: 1%;
+  padding: 0 10px 0 12px;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+}
+
+.peek td.peek-code {
+  padding: 0 12px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.peek tr.peek-hit > td {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
 }

@@ -677,6 +677,94 @@ function paintNotes() {
   for (const path of paths) if (files.some(f => f.path === path)) rerenderFile(path)
 }
 
+// ⌘-click on a name in the diff shows where it is declared, at this PR's head, under the clicked line
+let peek = null
+
+function peekCard() {
+  const { name, result: r, error } = peek
+  let body = `<div class="peek-msg">Looking up <code>${esc(name)}</code>…</div>`
+  if (error) body = `<div class="peek-msg">${esc(error)}</div>`
+  else if (r?.external) body = `<div class="peek-msg"><code>${esc(name)}</code> comes from <code>${esc(r.external)}</code>, which isn't part of this repository.</div>`
+  else if (r) {
+    // shortcut: shows 200 lines from the declaration on; scroll a whole file if that turns out too short
+    const lines = r.text.split('\n')
+    const from = Math.max(0, r.line - 3)
+    r.html ??= highlight(lines.slice(0, from + 200), LANGUAGES[r.path.split('.').pop()?.toLowerCase() ?? ''])
+    body = `<div class="peek-body"><table>${r.html
+      .slice(from)
+      .map((html, i) => `<tr${from + i + 1 === r.line ? ' class="peek-hit"' : ''}><td class="peek-ln">${from + i + 1}</td><td class="peek-code">${html}</td></tr>`)
+      .join('')}</table></div>`
+  }
+  const where = r && !r.external ? `<span class="peek-path">${esc(r.path)}:${r.line}</span>` : ''
+  return `<div class="comment peek" data-peek-path="${esc(r?.path ?? '')}">
+    <div class="comment-head"><strong>${esc(name)}</strong>${where}<span class="spacer"></span><span class="head-actions">
+      ${r?.local && !r.external ? '<button class="btn" data-peek-act="editor" title="Opens this file in your own clone, which may be on another branch">Open in VS Code</button>' : ''}
+      ${r && !r.external ? `<a class="btn invisible" href="https://github.com/${esc(repo)}/blob/${esc(r.sha)}/${esc(r.path)}#L${r.line}">GitHub</a>` : ''}
+      <button class="btn invisible" data-peek-act="close">Close<kbd aria-hidden="true">esc</kbd></button></span></div>
+    ${body}</div>`
+}
+
+/** The identifier under a screen point, or ''. */
+function nameAt(x, y) {
+  const range = document.caretRangeFromPoint?.(x, y)
+  const node = range?.startContainer
+  if (node?.nodeType !== Node.TEXT_NODE) return ''
+  const text = node.textContent
+  const isName = c => /[\w$]/.test(c ?? '')
+  let a = range.startOffset
+  let b = a
+  while (isName(text[a - 1])) a--
+  while (isName(text[b])) b++
+  const name = text.slice(a, b)
+  return /^[A-Za-z_$][\w$]*$/.test(name) ? name : ''
+}
+
+function setPeek(next) {
+  const before = peek?.at.path
+  peek = next
+  if (before) rerenderFile(before)
+  if (next && next.at.path !== before) rerenderFile(next.at.path)
+}
+
+async function lookUp(at, from, name) {
+  const asked = { at, name }
+  setPeek(asked)
+  const result = await api(`/definition?${new URLSearchParams({ branch: selected, path: from, name })}`).catch(() => ({ error: 'The review server did not answer.' }))
+  if (peek !== asked) return
+  setPeek(result.error ? { at, name, error: result.error } : { at, name, result })
+}
+
+document.addEventListener(
+  'click',
+  event => {
+    if (!event.metaKey || event.altKey || event.shiftKey || event.ctrlKey) return
+    const cell = event.target.closest?.('#diff td.code, .peek td.peek-code')
+    const name = cell && nameAt(event.clientX, event.clientY)
+    if (!name) return
+    event.preventDefault()
+    event.stopPropagation()
+    const inPeek = cell.closest('.peek')
+    if (inPeek) return lookUp(peek.at, inPeek.dataset.peekPath, name)
+    const ln = cell.previousElementSibling?.dataset.line ? cell.previousElementSibling : [...cell.parentElement.querySelectorAll('td.ln[data-line]')].at(-1)
+    if (!ln) return
+    lookUp({ path: ln.dataset.path, side: ln.dataset.side, line: Number(ln.dataset.line) }, ln.dataset.path, name)
+  },
+  true,
+)
+
+document.addEventListener('click', async event => {
+  const button = event.target.closest?.('[data-peek-act]')
+  if (!button) return
+  if (button.dataset.peekAct === 'close') return setPeek(null)
+  const { path, line } = peek.result
+  const result = await api('/open-editor', { method: 'POST', body: JSON.stringify({ path, line, name: peek.name }) }).catch(() => null)
+  if (!result?.ok) showError(button, result)
+})
+
+// holding ⌘ marks code as clickable
+for (const type of ['keydown', 'keyup']) addEventListener(type, event => document.body.classList.toggle('cmd-held', event.metaKey))
+addEventListener('blur', () => document.body.classList.remove('cmd-held'))
+
 function strandedThreads(path, isRendered, openOnly = false) {
   const stranded = threadList().filter(t => !t.file && t.path === path && !isRendered(t) && !(openOnly && t.resolved))
   if (!stranded.length) return ''
@@ -709,6 +797,7 @@ function threadRows(path, targets, colspan) {
     }
     const box = composerAt(at)
     if (box) html += row(composerBox(box), target.side)
+    if (peek && sameTarget(peek.at, at)) html += `<tr class="thread"><td colspan="${colspan}">${peekCard()}</td></tr>`
   }
   return html
 }
@@ -1648,6 +1737,7 @@ function renderHeader() {
       </span>
       ${versionPicker()}
       <label class="switch"><input type="checkbox" data-toggle="whitespace" ${prefs.whitespace ? '' : 'checked'}>Hide whitespace</label>
+      <span class="def-hint" title="Shows where a function, type or constant is declared, following imports">${kbd('⌘')}click a name: its definition</span>
       <span class="spacer"></span>
       <button class="btn icon" data-nav="-1" ${index >= order.length - 1 ? 'disabled' : ''} title="Parent branch">${ICONS.downArrow}${kbd('[')}</button>
       <button class="btn icon" data-nav="1" ${index <= 0 ? 'disabled' : ''} title="Child branch">${ICONS.up}${kbd(']')}</button>
@@ -2896,6 +2986,7 @@ document.addEventListener('keydown', event => {
     return
   }
   if (event.key === 'Escape') {
+    if (peek) setPeek(null)
     $('#submit').hidden = true
     $('#comments-panel').hidden = true
     closePicker()
