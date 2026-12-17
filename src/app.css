@@ -493,6 +493,7 @@ body.resizing {
 
 main {
   min-width: 0;
+  margin-right: var(--panel-width, 0px);
   padding: 0 24px 160px;
 }
 
@@ -935,7 +936,7 @@ textarea {
 #submit {
   position: fixed;
   top: 64px;
-  right: 24px;
+  right: calc(24px + var(--panel-width, 0px));
   z-index: 30;
   width: min(460px, calc(100vw - 48px));
   padding: 12px 0 0;
@@ -1251,6 +1252,18 @@ table:not(.split) tr.thread > td {
 #comments-panel[hidden],
 #ai-panel[hidden] {
   display: none;
+}
+
+/* an open panel docks beside the review instead of covering it; below 1440px the diff would get too narrow, there it covers */
+@media (min-width: 1440px) {
+  body:has(#comments-panel:not([hidden]), #ai-panel:not([hidden])) {
+    --panel-width: 420px;
+  }
+
+  #comments-panel,
+  #ai-panel {
+    box-shadow: none;
+  }
 }
 
 #ai-log {
@@ -2997,7 +3010,7 @@ a.check-item:hover {
 #merge {
   position: fixed;
   top: 64px;
-  right: 24px;
+  right: calc(24px + var(--panel-width, 0px));
   z-index: 30;
   display: flex;
   flex-direction: column;
@@ -3296,13 +3309,13 @@ section[data-type='mermaid'] .js-render-enrichment-loader {
 #next-up {
   position: fixed;
   bottom: 20px;
-  /* centered over the review, not over the whole window with the sidebar */
-  left: calc(50% + var(--sidebar-width, 300px) / 2);
+  /* centered over the review, not over the whole window with the sidebar and a docked panel */
+  left: calc(50% + (var(--sidebar-width, 300px) - var(--panel-width, 0px)) / 2);
   z-index: 40;
   display: flex;
   align-items: center;
   gap: 12px;
-  max-width: min(720px, calc(100vw - var(--sidebar-width, 300px) - 48px));
+  max-width: min(720px, calc(100vw - var(--sidebar-width, 300px) - var(--panel-width, 0px) - 48px));
   padding: 8px 8px 8px 16px;
   font-size: 13px;
   white-space: nowrap;
@@ -3327,7 +3340,7 @@ section[data-type='mermaid'] .js-render-enrichment-loader {
 #find-bar {
   position: fixed;
   top: 10px;
-  right: 16px;
+  right: calc(16px + var(--panel-width, 0px));
   z-index: 110;
   display: flex;
   align-items: center;
