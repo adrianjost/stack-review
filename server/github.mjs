@@ -170,9 +170,9 @@ const stackFields = n =>
   'commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){nodes{__typename ' +
   `... on CheckRun{name status conclusion detailsUrl isRequired(pullRequestNumber:${Number(n)}) checkSuite{workflowRun{databaseId}}} ` +
   `... on StatusContext{context state targetUrl description isRequired(pullRequestNumber:${Number(n)})}}}}}}} ` +
-  'author{login} body bodyHTML reviewDecision additions deletions labels(first:20){nodes{name color description}} ' +
-  'reviewRequests(first:20){nodes{requestedReviewer{... on User{login} ... on Bot{login} ... on Mannequin{login} ... on Team{name}}}} ' +
-  'latestReviews(first:20){nodes{state author{login}}} latestOpinionatedReviews(first:20){nodes{state author{login}}} ' +
+  'author{login avatarUrl(size:40)} body bodyHTML reviewDecision additions deletions labels(first:20){nodes{name color description}} ' +
+  'reviewRequests(first:20){nodes{requestedReviewer{... on User{login avatarUrl(size:40)} ... on Bot{login avatarUrl(size:40)} ... on Mannequin{login avatarUrl(size:40)} ... on Team{name avatarUrl(size:40)}}}} ' +
+  'latestReviews(first:20){nodes{state author{login avatarUrl(size:40)}}} latestOpinionatedReviews(first:20){nodes{state author{login avatarUrl(size:40)}}} ' +
   'reviewThreads(first:100){nodes{id isResolved isOutdated viewerCanResolve viewerCanUnresolve path line startLine originalLine subjectType diffSide ' +
   `comments(last:50){nodes{${COMMENT_FIELDS}}}}}`
 
@@ -261,10 +261,10 @@ export function reviewersOf(pr) {
     // a re-requested review shows as requested again
     ...pr.reviewRequests.nodes.flatMap(r => {
       const name = r.requestedReviewer?.login ?? r.requestedReviewer?.name
-      return name ? [{ name, state: 'REQUESTED' }] : []
+      return name ? [{ name, state: 'REQUESTED', avatar: r.requestedReviewer.avatarUrl }] : []
     }),
     // an approval stays visible when the reviewer comments afterwards
-    ...[...pr.latestOpinionatedReviews.nodes, ...pr.latestReviews.nodes].flatMap(r => (r.author ? [{ name: r.author.login, state: r.state }] : [])),
+    ...[...pr.latestOpinionatedReviews.nodes, ...pr.latestReviews.nodes].flatMap(r => (r.author ? [{ name: r.author.login, state: r.state, avatar: r.author.avatarUrl }] : [])),
   ].filter((r, i, all) => all.findIndex(o => o.name === r.name) === i)
 }
 

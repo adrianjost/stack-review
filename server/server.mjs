@@ -230,6 +230,7 @@ async function buildStack(repo, number, note) {
         head: pr.headRefOid,
         reviewDecision: pr.reviewDecision ?? '',
         author: pr.author?.login,
+        authorAvatar: pr.author?.avatarUrl,
         viewerDidAuthor: pr.viewerDidAuthor,
         labels: pr.labels.nodes,
         reviewers: gh.reviewersOf(pr),

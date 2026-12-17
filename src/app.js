@@ -21,6 +21,8 @@ const ICONS = {
   up: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M3.47 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.751.751 0 0 1-.018 1.042.751.751 0 0 1-1.042.018L9 4.81v7.44a.75.75 0 0 1-1.5 0V4.81L4.53 7.78a.75.75 0 0 1-1.06 0Z"/></svg>',
   github: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>',
   graphite: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.2 13.9 4.6v6.8L8 14.8 2.1 11.4V4.6Z"/><path d="M8 4.6 10.95 6.3v3.4L8 11.4 5.05 9.7V6.3Z" fill="currentColor" stroke="none"/></svg>',
+  // a gear drawn as a dashed ring: eight teeth around a hub
+  gear: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="5.6" stroke-width="2.4" stroke-dasharray="2.2 2.2"/><circle cx="8" cy="8" r="3.6" stroke-width="1.6"/></svg>',
   comment: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.573 2.573A1.458 1.458 0 0 1 4 13.543V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h4.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"/></svg>',
   downArrow: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M13.03 8.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.47 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l2.97 2.97V3.75a.75.75 0 0 1 1.5 0v7.44l2.97-2.97a.75.75 0 0 1 1.06 0Z"/></svg>',
 }
@@ -1349,7 +1351,7 @@ function prDetails(pr) {
         pr.state === 'OPEN' && kind !== 'requested'
           ? `<button class="rerequest" data-act="rerequest" data-number="${pr.number}" data-name="${esc(r.name)}" title="Re-request review from ${esc(r.name)}" aria-label="Re-request review from ${esc(r.name)}">↻</button>`
           : ''
-      return `<span class="reviewer ${kind}" title="${esc(`${r.name}: ${label}`)}"><i>${mark}</i>${esc(r.name)}${again}</span>`
+      return `<div class="person reviewer ${kind}">${avatar({ avatarUrl: r.avatar })}<span class="name">${esc(r.name)}</span>${again}<i title="${esc(label)}" aria-label="${esc(label)}">${mark}</i></div>`
     })
     .join('')
   const labels = (pr.labels ?? [])
@@ -1358,11 +1360,11 @@ function prDetails(pr) {
       return `<span class="label" data-color="${color}" title="${esc(l.description ?? l.name)}">${esc(l.name)}</span>`
     })
     .join('')
-  const edit = (act, label, title) =>
-    pr.state === 'OPEN' ? `<button class="btn small invisible" data-act="${act}" data-number="${pr.number}" title="${title}">${label}</button>` : ''
-  return `<div class="detail"><h3>Author</h3><div class="list">${esc(pr.author ?? 'ghost')}</div></div>
-    <div class="detail"><h3>Reviewers${edit('reviewers', reviewers ? 'Edit' : 'Request', 'Request or remove reviewers')}</h3><div class="list">${reviewers || '<span class="muted">None yet</span>'}</div></div>
-    <div class="detail"><h3>Labels${edit('labels', labels ? 'Edit' : 'Add', 'Add or remove labels')}</h3><div class="list">${labels || '<span class="muted">None</span>'}</div></div>`
+  const edit = (act, title) =>
+    pr.state === 'OPEN' ? `<button class="btn icon invisible" data-act="${act}" data-number="${pr.number}" title="${title}" aria-label="${title}">${ICONS.gear}</button>` : ''
+  return `<div class="detail"><h3>Author</h3><div class="people"><div class="person">${avatar({ avatarUrl: pr.authorAvatar })}<span class="name">${esc(pr.author ?? 'ghost')}</span></div></div></div>
+    <div class="detail"><h3>Reviewers${edit('reviewers', 'Request or remove reviewers')}</h3><div class="people">${reviewers || '<span class="muted">None yet</span>'}</div></div>
+    <div class="detail"><h3>Labels${edit('labels', 'Add or remove labels')}</h3><div class="list">${labels || '<span class="muted">None yet</span>'}</div></div>`
 }
 
 function paintLabels() {
@@ -1647,7 +1649,7 @@ function renderCommentViews() {
   const layer = pendingAll.filter(c => c.branch === selected)
   $('#submit-list').innerHTML = layer.length
     ? `<div class="list-head">${layer.length} pending comment${layer.length === 1 ? '' : 's'} on this PR</div>${commentItems(layer)}`
-    : '<div class="list-head muted">No line comments on this PR yet: click a line or drag over line numbers to add some.</div>'
+    : '<div class="empty-note">No line comments on this PR yet: click a line or drag over line numbers to add some.</div>'
   const elsewhere = pendingAll.length - layer.length
   if (elsewhere) {
     $('#submit-list').innerHTML += `<div class="empty-note">${elsewhere} more pending on other PRs of the stack; open them to submit those.</div>`

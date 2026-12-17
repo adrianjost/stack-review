@@ -874,12 +874,15 @@ textarea {
 
 #submit > strong {
   display: block;
-  padding: 0 12px 8px;
+  padding: 2px 16px 10px;
+  font-size: 14px;
 }
 
 #submit textarea {
   border-top: 1px solid var(--border-muted);
+  border-bottom: 1px solid var(--border-muted);
   min-height: 96px;
+  padding: 10px 16px;
 }
 
 .count {
@@ -1146,7 +1149,7 @@ table:not(.split) tr.thread > td {
 }
 
 .empty-note {
-  padding: 4px 12px 8px;
+  padding: 10px 16px;
   font-size: 12px;
   color: var(--muted);
 }
@@ -1273,15 +1276,6 @@ main {
   background: #cf222e;
 }
 
-.reviewer {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 8px 1px 3px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--text);
-}
 
 .reviewer i {
   display: inline-grid;
@@ -2557,13 +2551,13 @@ body.conversations-view #commits-section {
 
 .review-events {
   display: grid;
-  gap: 6px;
-  margin: 8px 0;
+  gap: 10px;
+  padding: 12px 16px;
 }
 
 .review-events label {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   align-items: flex-start;
   font-size: 13px;
   cursor: pointer;
@@ -2582,7 +2576,7 @@ body.conversations-view #commits-section {
 }
 
 #submit-error {
-  margin: 4px 0 8px;
+  margin: 0 16px 12px;
   color: var(--del);
   font-size: 12px;
 }
@@ -2837,18 +2831,28 @@ a.check-item:hover {
 #overview > #description {
   flex: 1 1 520px;
   min-width: 0;
+  max-width: none;
 }
 
 #pr-details {
-  flex: 0 1 240px;
-  display: grid;
-  gap: 16px;
-  margin-top: 16px;
-  font-size: 12px;
+  flex: 0 0 280px;
+  margin-top: 4px;
+  font-size: 13px;
 }
 
 #pr-details:empty {
   display: none;
+}
+
+/* GitHub's sidebar: sections split by a line, a muted heading with its gear on the right */
+.detail {
+  padding: 0 0 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border-muted);
+}
+
+.detail:last-child {
+  border-bottom: 0;
 }
 
 .detail h3 {
@@ -2856,10 +2860,45 @@ a.check-item:hover {
   align-items: center;
   justify-content: space-between;
   min-height: 24px;
-  margin: 0 0 4px;
+  margin: 0 0 8px;
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
+}
+
+.detail h3 .btn.icon {
+  margin-right: -6px;
+  color: var(--muted);
+}
+
+.detail h3 .btn.icon:hover {
+  color: var(--accent);
+}
+
+.detail .people {
+  display: grid;
+  gap: 10px;
+}
+
+.person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.person .avatar {
+  width: 20px;
+  height: 20px;
+}
+
+.person .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .detail .list {
@@ -2997,4 +3036,11 @@ section[data-type='mermaid'] .js-render-enrichment-loader {
 .row.selected .you.no,
 .row.selected .you.new {
   color: #fff;
+}
+
+/* a pending review: GitHub's orange marker instead of a grey disc */
+.reviewer.requested i {
+  color: var(--warn);
+  background: none;
+  font-size: 13px;
 }
