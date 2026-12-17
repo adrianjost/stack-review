@@ -1414,7 +1414,10 @@ body:has(#comments-panel:not([hidden]), #ai-panel:not([hidden])) #panel-resize {
 
 .ai-about.dismissed {
   color: var(--muted);
-  text-decoration: line-through;
+}
+
+.note-restore {
+  color: var(--accent);
 }
 
 .comment.claude-note {
@@ -2138,6 +2141,72 @@ a.badge.gh:hover {
 .gh-comment {
   padding: 8px 12px;
   font-size: 13px;
+}
+
+/* reactions, as on GitHub */
+.btn.react-add {
+  width: 28px;
+  padding: 0;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  font: 500 12px/1 sans-serif;
+  font-family: inherit;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.reaction:hover,
+.reaction-menu button:hover,
+.reaction-menu button:focus-visible {
+  background: var(--selected);
+}
+
+.reaction.mine,
+.reaction-menu button.mine {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-muted);
+}
+
+.reaction-menu {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+
+.reaction-menu button {
+  width: 32px;
+  height: 32px;
+  font-size: 16px;
+  line-height: 1;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
 }
 
 .gh-comment + .gh-comment {

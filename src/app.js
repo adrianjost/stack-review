@@ -16,6 +16,8 @@ const esc = text =>
   String(text ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch])
 
 const ICONS = {
+  smiley:
+    '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.75" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="5.75" cy="6.5" r="1" fill="currentColor"/><circle cx="10.25" cy="6.5" r="1" fill="currentColor"/><path d="M5.25 9.75a3.25 3.25 0 0 0 5.5 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
   chevron: '<svg class="chevron" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z"/></svg>',
   unfold: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="m8.177.677 2.896 2.896a.25.25 0 0 1-.177.427H8.75v1.25a.75.75 0 0 1-1.5 0V4H5.104a.25.25 0 0 1-.177-.427L7.823.677a.25.25 0 0 1 .354 0ZM7.25 10.75a.75.75 0 0 1 1.5 0V12h2.146a.25.25 0 0 1 .177.427l-2.896 2.896a.25.25 0 0 1-.354 0l-2.896-2.896A.25.25 0 0 1 5.104 12H7.25v-1.25Zm-5-2a.75.75 0 0 0 0-1.5h-.5a.75.75 0 0 0 0 1.5h.5ZM6 8a.75.75 0 0 1-.75.75h-.5a.75.75 0 0 1 0-1.5h.5A.75.75 0 0 1 6 8Zm2.25.75a.75.75 0 0 0 0-1.5h-.5a.75.75 0 0 0 0 1.5h.5ZM12 8a.75.75 0 0 1-.75.75h-.5a.75.75 0 0 1 0-1.5h.5A.75.75 0 0 1 12 8Zm2.25.75a.75.75 0 0 0 0-1.5h-.5a.75.75 0 0 0 0 1.5h.5Z"/></svg>',
   down: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8.177 14.323a.25.25 0 0 1-.354 0l-2.896-2.896A.25.25 0 0 1 5.104 11H7.25V7.75a.75.75 0 0 1 1.5 0V11h2.146a.25.25 0 0 1 .177.427ZM2.25 5a.75.75 0 0 1 0-1.5h11.5a.75.75 0 0 1 0 1.5Z"/></svg>',
@@ -573,7 +575,7 @@ function threadCard(thread) {
       (c, i) =>
         `<div class="gh-comment">${
           i ? `<div class="gh-reply-head">${avatar({ avatarUrl: c.avatar })}<strong>${esc(c.author)}</strong><span>${esc(timeAgo(Date.parse(c.createdAt)))}</span><span class="spacer"></span>${commentButtons('review-comment', c)}</div>` : ''
-        }${editing?.id === c.id ? editBox('review-comment', c) : `<div class="markdown">${suggestionsHtml(cleanHtml(c.bodyHtml), thread.path)}</div>`}</div>`,
+        }${editing?.id === c.id ? editBox('review-comment', c) : `<div class="markdown">${suggestionsHtml(cleanHtml(c.bodyHtml), thread.path)}</div>${reactionsRow(c)}`}</div>`,
     )
     .join('')
   return `<div class="comment gh${thread.resolved ? ' resolved' : ''}" ${id}>
@@ -1885,8 +1887,24 @@ function saveComposer(composer) {
 }
 
 // head: the commit whose diff was on screen, since the diff is not reloaded while someone types
-const postReview = (list, { summary = '', event = 'COMMENT' } = {}) =>
-  runAction({ type: 'review', branch: selected, head: current?.branch === selected ? current.head : undefined, comments: list, summary, event })
+const postReview = async (list, { summary = '', event = 'COMMENT' } = {}) => {
+  const result = await runAction({ type: 'review', branch: selected, head: current?.branch === selected ? current.head : undefined, comments: list, summary, event })
+  if (result?.ok) showVerdict(event)
+  return result
+}
+
+// your review shows in the stack and the reviewers at once; the refresh after it brings GitHub's own state
+function showVerdict(event) {
+  const pr = selectedRow()?.pr
+  if (!pr || !state.viewer) return
+  const mine = pr.reviewers?.find(r => r.name === state.viewer)
+  // a comment keeps an earlier approval or change request, as GitHub shows it
+  const kept = mine && mine.state !== 'REQUESTED' ? mine.state : 'COMMENTED'
+  const verdict = { APPROVE: 'APPROVED', REQUEST_CHANGES: 'CHANGES_REQUESTED' }[event] ?? kept
+  pr.reviewers = [...(pr.reviewers ?? []).filter(r => r !== mine), { ...mine, name: state.viewer, state: verdict }]
+  renderStack()
+  renderHeader()
+}
 
 async function sendNow(comment, button) {
   button.disabled = true
@@ -2559,6 +2577,12 @@ document.addEventListener('click', event => {
   }
   if (d.claudeJump) {
     const n = noteById(d.claudeJump)
+    // a dismissed note comes back on its lines
+    if (n?.dismissed)
+      runAction({ type: 'ask-note', id: n.id, restore: true }).then(
+        r => r.ok || showTip(el, r.message),
+        () => showTip(el, 'The review server did not answer'),
+      )
     if (n) jumpTo({ branch: n.branch, path: n.path, side: 'new', line: n.line })
   }
   if (d.aiJump) {
@@ -2712,6 +2736,9 @@ document.addEventListener('scroll', event => event.target.matches?.('.hl-edit te
 
 document.addEventListener('keydown', event => {
   if (event.key === 'Tab' && indentCode(event)) return
+  if (event.key === 'Escape' && document.querySelector('.reaction-menu')) {
+    return document.querySelector('.reaction-menu').remove()
+  }
   if (event.key === 'Escape' && versionsOpen) {
     versionsOpen = false
     return renderHeader()
@@ -3055,7 +3082,7 @@ function chatItem(m, i) {
   const activity = m.running ? `<div class="ai-activity">${esc(m.activity || 'Writing…')}</div>` : ''
   const error = m.error ? `<div class="ai-error">${esc(m.error)}${m.fix ? `<code>${esc(m.fix)}</code>` : ''}</div>` : ''
   const notes = m.notes?.length
-    ? `<div class="ai-meta ai-notes"><span class="muted">Notes on</span>${m.notes.map(n => `<button class="ai-about${n.dismissed ? ' dismissed' : ''}" data-claude-jump="${esc(n.id)}" title="${n.dismissed ? 'Dismissed; show these lines' : 'Show this note'}">${esc(n.path.split('/').pop())} · ${esc(rangeLabel(n))}</button>`).join('')}</div>`
+    ? `<div class="ai-meta ai-notes"><span class="muted">Notes on</span>${m.notes.map(n => `<button class="ai-about${n.dismissed ? ' dismissed' : ''}" data-claude-jump="${esc(n.id)}" title="${n.dismissed ? 'Dismissed: bring it back on its lines' : 'Show this note'}">${n.dismissed ? `<s>${esc(n.path.split('/').pop())} · ${esc(rangeLabel(n))}</s> <span class="note-restore">Restore</span>` : `${esc(n.path.split('/').pop())} · ${esc(rangeLabel(n))}`}</button>`).join('')}</div>`
     : ''
   const use = !m.running && !m.error && m.text ? `<div class="ai-actions"><button class="btn invisible" data-ai-use="${i}" title="Start a review comment with this answer">Use as comment</button></div>` : ''
   return `<div class="ai-msg claude">${body}${notes}${activity}${error}${use}</div>`
@@ -3173,7 +3200,63 @@ function draftField(key, placeholder, initial = '', tag = 'textarea') {
     : `<textarea data-draft="${esc(key)}" placeholder="${esc(placeholder)}">${esc(drafts.get(key))}</textarea>`
 }
 
+// GitHub's reactions, in GitHub's order
+const REACTIONS = { THUMBS_UP: ['👍', '+1'], THUMBS_DOWN: ['👎', '-1'], LAUGH: ['😄', 'Laugh'], HOORAY: ['🎉', 'Hooray'], CONFUSED: ['😕', 'Confused'], HEART: ['❤️', 'Heart'], ROCKET: ['🚀', 'Rocket'], EYES: ['👀', 'Eyes'] }
+
+const reactionsRow = c => {
+  const pills = Object.entries(REACTIONS).map(([content, [emoji, label]]) => {
+    const r = c.reactions?.find(x => x.content === content)
+    return r?.count
+      ? `<button class="reaction${r.mine ? ' mine' : ''}" data-pr-act="react" data-id="${esc(c.id)}" data-content="${content}" aria-pressed="${!!r.mine}" title="${label}: ${r.count}${r.mine ? ', including you' : ''}">${emoji}<span>${r.count}</span></button>`
+      : ''
+  })
+  return pills.join('') ? `<div class="reactions">${pills.join('')}</div>` : ''
+}
+
+function toggleReactionMenu(button) {
+  const open = document.querySelector('.reaction-menu')
+  open?.remove()
+  const { comment } = findComment(button.dataset.id)
+  if (!comment || open?.dataset.id === comment.id) return
+  const menu = document.createElement('div')
+  menu.className = 'reaction-menu'
+  menu.dataset.id = comment.id
+  menu.innerHTML = Object.entries(REACTIONS)
+    .map(([content, [emoji, label]]) => {
+      const mine = !!comment.reactions?.some(r => r.content === content && r.mine)
+      return `<button class="${mine ? 'mine' : ''}" data-pr-act="react" data-id="${esc(comment.id)}" data-content="${content}" aria-pressed="${mine}" aria-label="${label}" title="${label}">${emoji}</button>`
+    })
+    .join('')
+  document.body.append(menu)
+  const rect = button.getBoundingClientRect()
+  menu.style.left = `${Math.max(8, Math.min(rect.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8))}px`
+  menu.style.top = `${rect.bottom + menu.offsetHeight + 4 > innerHeight ? rect.top - menu.offsetHeight - 4 : rect.bottom + 4}px`
+  menu.querySelector('button').focus()
+}
+
+// shown at once, put back if GitHub refuses
+async function toggleReaction(button) {
+  document.querySelector('.reaction-menu')?.remove()
+  const { id, content } = button.dataset
+  const { comment, thread } = findComment(id)
+  if (!comment) return
+  const before = comment.reactions ?? []
+  const had = before.find(r => r.content === content)
+  const add = !had?.mine
+  const paint = () => (thread ? refreshThread(thread) : renderTimeline())
+  comment.reactions = had
+    ? before.map(r => (r === had ? { ...r, count: r.count + (add ? 1 : -1), mine: add } : r)).filter(r => r.count)
+    : [...before, { content, count: 1, mine: true }]
+  paint()
+  const result = await runAction({ type: 'reaction', subjectId: id, content, add }).catch(() => null)
+  if (result?.ok) return
+  comment.reactions = before
+  paint()
+  $('#notice').textContent = `GitHub refused the reaction: ${result?.message ?? 'the review server did not answer'}`
+}
+
 const commentButtons = (kind, c) =>
+  `<button class="btn invisible react-add" data-pr-act="react-menu" data-id="${esc(c.id)}" title="Add a reaction" aria-label="Add a reaction">${ICONS.smiley}</button>` +
   (c.canEdit && editing?.id !== c.id ? `<button class="btn invisible" data-pr-act="edit" data-id="${esc(c.id)}">Edit</button>` : '') +
   (c.canDelete ? `<button class="btn invisible" data-pr-act="delete" data-kind="${kind}" data-id="${esc(c.id)}" title="Delete this comment on GitHub">Delete</button>` : '')
 
@@ -3206,7 +3289,7 @@ const REVIEW_BADGES = { APPROVED: ['sent', 'Approved'], CHANGES_REQUESTED: ['cha
 
 function timelineItem(c) {
   const [cls, label] = c.kind === 'review' ? (REVIEW_BADGES[c.state] ?? ['', 'Reviewed']) : ['', '']
-  const body = editing?.id === c.id ? editBox(c.kind, c) : c.bodyHtml?.trim() ? `<div class="markdown">${cleanHtml(c.bodyHtml)}</div>` : ''
+  const body = editing?.id === c.id ? editBox(c.kind, c) : (c.bodyHtml?.trim() ? `<div class="markdown">${cleanHtml(c.bodyHtml)}</div>` : '') + reactionsRow(c)
   return `<div class="comment gh timeline-item">
     <div class="comment-head">${avatar({ avatarUrl: c.avatar })}<strong>${esc(c.author)}</strong>${label ? `<span class="badge ${cls}">${label}</span>` : ''}${ghBadge(c.url)}<span>${esc(
       timeAgo(Date.parse(c.createdAt)),
@@ -3433,9 +3516,12 @@ function syncViewed(path, viewed) {
 document.addEventListener('click', event => {
   const t = event.target
   if (!t.closest('#merge') && !t.closest('[data-pr-act="merge-open"]')) $('#merge').hidden = true
+  if (!t.closest('.reaction-menu, [data-pr-act="react-menu"]')) document.querySelector('.reaction-menu')?.remove()
   const el = t.closest('[data-pr-act]')
   if (!el || el.disabled) return
   const act = el.dataset.prAct
+  if (act === 'react-menu') return toggleReactionMenu(el)
+  if (act === 'react') return toggleReaction(el)
   if (act === 'merge-open') {
     $('#merge').hidden = !$('#merge').hidden
     return renderMergeBox()

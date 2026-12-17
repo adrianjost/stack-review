@@ -6,6 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { applyRecent } from './recent.mjs'
 import { askClaude, checkout, claudeState, commentsForPrompt, diffForPrompt, inLane, installClaude, parseNotes, signIn } from './ai.mjs'
 import { cleanUp } from './cleanup.mjs'
 import { changesFor, commentableLines, diffFor, fileFor, interdiffFor, isCloned, repoDir, syncRefs } from './git.mjs'
@@ -159,6 +160,14 @@ function stackDetails(repo, numbers, onProgress) {
 
 const inbox = resource('inbox', buildInbox, 60_000)
 
+// what you just did in the app, applied to the inbox at once and to every fetch until GitHub's search shows it too
+const recent = new Map()
+function didOn(repo, number, what) {
+  const key = `${repo}#${number}`
+  recent.set(key, { ...recent.get(key), ...what })
+  if (inbox.data) publish(inbox, applyRecent(inbox.data, recent))
+}
+
 async function buildInbox() {
   const { viewer, sections } = await gh.searchSections(config.sections)
   // a section that failed (often a network blip after the Mac wakes) keeps its last known PRs under the warning
@@ -169,7 +178,8 @@ async function buildInbox() {
   for (const item of sections.flatMap(s => s.items)) item.stack = stackPosition(lists.get(item.repo) ?? [], item.number)
   const activity = await gh.activity().catch(error => ({ error: error.message }))
   prefetch(sections.filter(s => s.prefetch).flatMap(s => s.items))
-  return { viewer: viewer ?? inbox.data?.viewer, sections, activity: Array.isArray(activity) ? activity : (inbox.data?.activity ?? []), activityError: activity.error, at: Date.now() }
+  const data = { viewer: viewer ?? inbox.data?.viewer, sections, activity: Array.isArray(activity) ? activity : (inbox.data?.activity ?? []), activityError: activity.error, at: Date.now() }
+  return applyRecent(data, recent)
 }
 
 // opening a PR from the inbox should find its stack, refs and blobs already local
@@ -302,16 +312,17 @@ async function act(r, body) {
       if (!row) return { ok: false, message: 'Unknown PR: reload the page.' }
       // line numbers belong to the diff the reviewer saw, not to a push that arrived while they wrote
       const commit = /^[0-9a-f]{40}$/.test(body.head ?? '') ? body.head : row.pr.head
-      return changes(
-        await gh.submitReview({
-          pr: row.pr,
-          comments: Array.isArray(body.comments) ? body.comments : [],
-          summary: body.summary,
-          event: body.event,
-          commit,
-          canComment: await commentableLines(ctx, row, commit),
-        }),
-      )
+      const result = await gh.submitReview({
+        pr: row.pr,
+        comments: Array.isArray(body.comments) ? body.comments : [],
+        summary: body.summary,
+        event: body.event,
+        commit,
+        canComment: await commentableLines(ctx, row, commit),
+      })
+      // any review, a single comment too, answers a review request on GitHub
+      if (result.ok) didOn(repo, row.pr.number, { reviewed: Date.now(), review: String(body.event ?? 'COMMENT') })
+      return changes(result)
     }
     case 'thread-reply':
       return changes(await gh.replyToThread(String(body.threadId), String(body.body ?? '')))
@@ -321,14 +332,17 @@ async function act(r, body) {
       return changes(await gh.deleteComment(String(body.kind ?? 'review-comment'), String(body.commentId)))
     case 'comment-edit':
       return changes(await gh.editComment(String(body.kind), String(body.commentId), String(body.body ?? '')))
+    case 'reaction':
+      return changes(await gh.react(String(body.subjectId), String(body.content), !!body.add))
     case 'comment-add':
       return changes(await gh.addComment(prOf(number)?.id ?? '', String(body.body ?? '')))
     case 'pr-edit':
       return changes(await gh.editPr(prOf(number)?.id ?? '', String(body.title ?? ''), String(body.body ?? '')))
-    case 'pr-merge':
-      return changes(
-        await gh.mergePr(prOf(number)?.id ?? '', { how: String(body.how), method: String(body.method ?? ''), head: prOf(number)?.head, includeStack: !!body.includeStack }),
-      )
+    case 'pr-merge': {
+      const result = await gh.mergePr(prOf(number)?.id ?? '', { how: String(body.how), method: String(body.method ?? ''), head: prOf(number)?.head, includeStack: !!body.includeStack })
+      if (result.ok && ['merge', 'close'].includes(body.how)) didOn(repo, number, { closed: Date.now() })
+      return changes(result)
+    }
     case 'file-viewed':
       // not refreshed: the page already shows the mark, and a full stack reload per click is wasteful
       return gh.setViewed(prOf(number)?.id ?? '', body.path, !!body.viewed)
@@ -362,7 +376,7 @@ async function act(r, body) {
       const c = chatOf(repo, Number(r.key.match(/#(\d+)$/)[1]))
       // a running answer publishes the conversation as it was when asked
       if (running.has(c.key)) return { ok: false, message: 'Claude is still answering.' }
-      const messages = (c.data?.messages ?? []).map(m => (m.notes?.some(n => n.id === body.id) ? { ...m, notes: m.notes.map(n => (n.id === body.id ? { ...n, dismissed: true } : n)) } : m))
+      const messages = (c.data?.messages ?? []).map(m => (m.notes?.some(n => n.id === body.id) ? { ...m, notes: m.notes.map(n => (n.id === body.id ? { ...n, dismissed: !body.restore } : n)) } : m))
       publish(c, { ...c.data, messages })
       return { ok: true }
     }

@@ -163,7 +163,8 @@ export const markNotificationRead = id => rest(`notifications/threads/${encodeUR
 // gt submit posts (or writes into the description) a stack list linking each PR with this marker
 const GRAPHITE_STACK = /graphite\.(?:dev|com)\/github\/pr\/\S*utm_source=stack-comment/i
 
-const COMMENT_FIELDS = 'id createdAt url body bodyHTML viewerCanUpdate viewerCanDelete viewerDidAuthor author{login avatarUrl(size:40)}'
+const REACTION_FIELDS = 'reactionGroups{content viewerHasReacted reactors{totalCount}}'
+const COMMENT_FIELDS = `id createdAt url body bodyHTML viewerCanUpdate viewerCanDelete viewerDidAuthor author{login avatarUrl(size:40)} ${REACTION_FIELDS}`
 
 // isRequired needs the PR's number, so the fields are built per PR
 const stackFields = n =>
@@ -172,7 +173,7 @@ const stackFields = n =>
   'mergeable mergeStateStatus isMergeQueueEnabled isInMergeQueue mergeQueueEntry{position} autoMergeRequest{mergeMethod enabledBy{login}} stack{size} ' +
   // shortcut: viewed marks sync for the first 100 files only, page through files when PRs get bigger
   'files(first:100){nodes{path viewerViewedState}} ' +
-  `comments(last:50){nodes{${COMMENT_FIELDS}}} reviews(last:50){nodes{id state submittedAt createdAt url body bodyHTML viewerCanUpdate viewerDidAuthor author{login avatarUrl(size:40)}}} ` +
+  `comments(last:50){nodes{${COMMENT_FIELDS}}} reviews(last:50){nodes{id state submittedAt createdAt url body bodyHTML viewerCanUpdate viewerDidAuthor author{login avatarUrl(size:40)} ${REACTION_FIELDS}}} ` +
   'commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){nodes{__typename ' +
   `... on CheckRun{name status conclusion detailsUrl isRequired(pullRequestNumber:${Number(n)}) checkSuite{workflowRun{databaseId}}} ` +
   `... on StatusContext{context state targetUrl description isRequired(pullRequestNumber:${Number(n)})}}}}}}} ` +
@@ -210,7 +211,7 @@ export async function stackPrs(repo, numbers, onProgress) {
 }
 
 // only your own comments get edit and delete: admins could also change colleagues' comments by mistake
-export const toComment = c => ({ id: c.id, canEdit: !!(c.viewerCanUpdate && c.viewerDidAuthor), canDelete: !!(c.viewerCanDelete && c.viewerDidAuthor), author: c.author?.login ?? 'ghost', avatar: c.author?.avatarUrl ?? '', body: c.body, bodyHtml: c.bodyHTML, createdAt: c.createdAt, url: c.url })
+export const toComment = c => ({ id: c.id, canEdit: !!(c.viewerCanUpdate && c.viewerDidAuthor), canDelete: !!(c.viewerCanDelete && c.viewerDidAuthor), author: c.author?.login ?? 'ghost', avatar: c.author?.avatarUrl ?? '', body: c.body, bodyHtml: c.bodyHTML, createdAt: c.createdAt, url: c.url, reactions: (c.reactionGroups ?? []).filter(r => r.reactors.totalCount).map(r => ({ content: r.content, count: r.reactors.totalCount, mine: r.viewerHasReacted })) })
 
 export function toThread(t) {
   return {
@@ -440,6 +441,14 @@ export async function mergePr(prId, { how, method, head, includeStack }) {
   if (!m) return { ok: false, message: 'Unknown merge action.' }
   const used = Object.fromEntries(Object.entries(vars).filter(([k]) => m[0].includes(`$${k}:`)))
   await gql(`mutation(${m[0]}){${m[1]}{clientMutationId}}`, used)
+  return { ok: true }
+}
+
+const REACTIONS = ['THUMBS_UP', 'THUMBS_DOWN', 'LAUGH', 'HOORAY', 'CONFUSED', 'HEART', 'ROCKET', 'EYES']
+
+export async function react(subjectId, content, add) {
+  if (!NODE_ID.test(subjectId) || !REACTIONS.includes(content)) return { ok: false, message: 'Unknown reaction.' }
+  await gql(`mutation($id:ID!,$content:ReactionContent!){${add ? 'addReaction' : 'removeReaction'}(input:{subjectId:$id,content:$content}){clientMutationId}}`, { id: subjectId, content })
   return { ok: true }
 }
 
