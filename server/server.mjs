@@ -6,6 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { askClaude, checkout, diffForPrompt, inLane } from './ai.mjs'
 import { cleanUp } from './cleanup.mjs'
 import { changesFor, commentableLines, diffFor, fileFor, interdiffFor, isCloned, repoDir, syncRefs } from './git.mjs'
 import * as gh from './github.mjs'
@@ -343,10 +344,107 @@ async function act(r, body) {
       return changes(await gh.setReviewers(repo, number, body.add ?? [], body.remove ?? []))
     case 'labels-load':
       return repoList('labels', repo, () => gh.loadLabels(repo))
+    case 'ask': {
+      const c = chatOf(repo, Number(r.key.match(/#(\d+)$/)[1]))
+      if (running.has(c.key)) return { ok: false, message: 'Claude is still answering.' }
+      const row = ctx?.rows.find(x => x.pr?.number === number)
+      const question = String(body.question ?? '').trim().slice(0, 20_000)
+      if (!row || !question) return { ok: false, message: row ? 'Ask a question first.' : 'Unknown PR: reload the page.' }
+      const a = body.about
+      const about = a && typeof a.path === 'string' && Number.isInteger(a.line) ? { path: a.path, side: a.side === 'old' ? 'old' : 'new', start: Number.isInteger(a.start) ? a.start : a.line, line: a.line, code: String(a.code ?? '').slice(0, 20_000), branch: row.branch } : undefined
+      ask(c, ctx, repo, row, question, about)
+      return { ok: true }
+    }
+    case 'ask-stop':
+      running.get(`chat:${repo}#${r.key.match(/#(\d+)$/)[1]}`)?.stop()
+      return { ok: true }
+    case 'ask-new': {
+      const c = chatOf(repo, Number(r.key.match(/#(\d+)$/)[1]))
+      if (running.has(c.key)) return { ok: false, message: 'Claude is still answering.' }
+      publish(c, { messages: [] })
+      return { ok: true }
+    }
     case 'labels-set':
       return changes(await gh.setLabels(repo, number, body.add, body.remove))
     default:
       return { ok: false, message: `Unknown action ${body.type}` }
+  }
+}
+
+/* asking Claude Code about a PR: one conversation per review page, about whichever PR of the stack is selected */
+
+const chatOf = (repo, number) => resource(`chat:${repo}#${number}`, async () => chatOf(repo, number).data, Infinity)
+const running = new Map()
+
+async function ask(c, ctx, repo, row, question, about) {
+  const before = c.data?.messages ?? []
+  const answer = { id: `${Date.now()}`, role: 'claude', text: '', running: true, activity: 'Getting the PR ready…' }
+  const messages = [...before, { id: `${Date.now()}q`, role: 'you', text: question, about, pr: row.pr.number }, answer]
+  publish(c, { ...c.data, messages }, false)
+  let timer
+  const show = (persist = false) => {
+    clearTimeout(timer)
+    timer = null
+    publish(c, { ...c.data, messages: messages.map(m => (m === answer ? { ...answer } : m)) }, persist)
+  }
+  // a streamed answer is shown 7 times a second at most
+  const update = patch => {
+    Object.assign(answer, patch)
+    timer ??= setTimeout(show, 150)
+  }
+  let session = c.data?.session
+  // registered at once, so a second question waits and Stop works before Claude has started
+  const job = { stopped: false, stop: () => ((job.stopped = true), job.run?.stop()) }
+  const queued = [...running.keys()].some(k => k.startsWith(`chat:${repo}#`))
+  running.set(c.key, job)
+  try {
+    const { diff, base, head, error } = await diffFor(ctx, new URLSearchParams({ branch: row.branch, ws: '1' }))
+    if (error) throw new Error(error)
+    const pr = row.pr
+    // the PR and its diff go along with the first question, and again when another PR is selected or it was pushed to
+    const intro =
+      c.data?.head === head
+        ? ''
+        : `${session ? 'The reviewer now looks at' : 'You help someone review'} GitHub pull request #${pr.number} in ${repo}: "${pr.title}" by ${pr.author}.
+` +
+          `The current directory holds its files at its head commit ${head}. You can read and search them, but you can't run commands or change anything.
+` +
+          `Its description:
+${pr.body?.trim() || '(none)'}
+
+Its changes against ${row.parent} (from ${base}):
+\`\`\`diff
+${diffForPrompt(diff, path => GENERATED.test(path))}
+\`\`\`
+` +
+          `Answer the reviewer's questions briefly and concretely, with file paths and line numbers.
+
+`
+    const lines = about ? `About \`${about.path}\` ${about.start && about.start !== about.line ? `lines ${about.start}–${about.line}` : `line ${about.line}`}${about.side === 'old' ? ' (old version)' : ''}:
+\`\`\`
+${about.code ?? ''}
+\`\`\`
+` : ''
+    if (queued) update({ activity: 'Waiting for an answer on another PR of this repository…' })
+    const result = await inLane(repo, async () => {
+      if (job.stopped) return { error: 'Stopped.' }
+      update({ activity: "Checking out the PR's files…" })
+      const cwd = await checkout(ctx.dir, head)
+      if (job.stopped) return { error: 'Stopped.' }
+      update({ activity: 'Thinking…' })
+      job.run = askClaude({ cwd, prompt: intro + lines + question, session, onUpdate: update })
+      return job.run.done
+    })
+    session = answer.session ?? session
+    const html = result.text && !result.error ? await gh.markdown(result.text, repo) : ''
+    Object.assign(answer, { text: result.text ?? '', html, error: result.error ?? '', fix: result.fix ?? '', running: false, activity: '' })
+    if (!result.error) c.data = { ...c.data, session, head }
+  } catch (error) {
+    Object.assign(answer, { error: String(error.message ?? error), running: false, activity: '' })
+  } finally {
+    running.delete(c.key)
+    delete answer.session
+    show(true)
   }
 }
 
@@ -356,7 +454,7 @@ async function cleanUpUnused() {
   try {
     const removed = await cleanUp()
     // pages not shown for a week drop out of memory with their files
-    for (const [key, r] of resources) if (!r.refreshing && !r.waiters.length && !existsSync(stateFile(key))) resources.delete(key)
+    for (const [key, r] of resources) if (!r.refreshing && !r.waiters.length && !running.has(key) && !existsSync(stateFile(key))) resources.delete(key)
     console.log(`cleanup: ${removed.states} saved pages, ${removed.refs} PR refs, clones ${removed.repos.join(', ') || 'none'} removed`)
   } catch (error) {
     console.error(`cleanup: ${error.message}`)
@@ -446,6 +544,7 @@ const server = http.createServer(async (req, res) => {
     if (!REPO.test(repo) || !Number.isInteger(number) || number < 1) return send(res, 400, { error: 'repo and pr are required' })
     const r = stack(repo, number)
     if (url.pathname === '/state') return send(res, 200, await serve(r, since, q.get('force') === '1'))
+    if (url.pathname === '/chat') return send(res, 200, await serve(chatOf(repo, number), since, false))
     if (url.pathname === '/action' && req.method === 'POST') {
       const result = await act(r, await readBody(req, 1024 * 1024)).catch(error => ({ ok: false, message: String(error.message ?? error) }))
       return send(res, 200, result)

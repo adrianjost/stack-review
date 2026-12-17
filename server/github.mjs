@@ -49,6 +49,12 @@ export async function rest(path, method = 'GET') {
   return result.stdout.trim() ? JSON.parse(result.stdout) : null
 }
 
+/** Markdown as github.com renders it, for text written outside GitHub. */
+export async function markdown(text, repo) {
+  const result = await run('gh', ['api', 'markdown', '--input', '-'], { input: JSON.stringify({ text, mode: 'gfm', context: repo }) })
+  return result.ok ? result.stdout : ''
+}
+
 export const splitRepo = repo => {
   const [owner, name] = repo.split('/')
   return { owner, name }

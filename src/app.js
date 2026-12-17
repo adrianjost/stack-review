@@ -441,8 +441,8 @@ function composerBox(composer) {
   const reply = !!composer.replyTo
   return `<div class="composer" data-box="${esc(boxKey(composer))}">
     <textarea placeholder="${`Leave a comment on ${rangeLabel(composer)}…`}">${esc(composer.text ?? '')}</textarea>
-    <div class="actions">${composer.side === 'new' && !reply && !isFile(composer) ? '<button class="btn invisible" data-act="suggest" title="Suggest a replacement for the selected lines">± Suggest change</button>' : ''}<span class="muted hint">Esc to cancel</span>
-      <button class="btn" data-act="cancel">Cancel</button>
+    <div class="actions">${composer.side === 'new' && !reply && !isFile(composer) ? '<button class="btn invisible" data-act="suggest" title="Suggest a replacement for the selected lines">± Suggest change</button>' : ''}${reply ? '' : '<button class="btn invisible" data-act="ask-ai" title="Ask Claude Code about these lines instead of commenting">Ask Claude</button>'}<span class="spacer"></span>
+      <button class="btn" data-act="cancel" title="Esc">Cancel</button>
       <button class="btn" data-act="send-now" title="Post just this comment to GitHub now, without the rest of the review">Add single comment${SEND_KEY}</button>
       <button class="btn primary" data-act="save">${composer.existing ? 'Update comment' : pendingCount() ? 'Add review comment' : 'Start a review'}${SAVE_KEY}</button></div>
     </div>`
@@ -1478,6 +1478,7 @@ function renderHeader() {
       <button class="btn icon" data-nav="-1" ${index >= order.length - 1 ? 'disabled' : ''} title="Parent branch ( [ )">${ICONS.downArrow}</button>
       <button class="btn icon" data-nav="1" ${index <= 0 ? 'disabled' : ''} title="Child branch ( ] )">${ICONS.up}</button>
       <button class="btn" data-act="collapse-all">${allClosed ? 'Expand all' : 'Collapse all'}</button>
+      <button class="btn" data-act="ai" title="Ask Claude Code about this PR">Ask Claude</button>
       <button class="btn" data-act="comments" title="All comments">Comments</button>
       <button class="btn primary" data-act="review">Review${pendingCount() ? ` <span class="count">${pendingCount()}</span>` : ''}</button>
     </div>`
@@ -2345,7 +2346,7 @@ document.addEventListener('click', event => {
   const head = t.closest('.file-head')
   const headToggle =
     head && !t.closest('button, label, input, a') && window.getSelection()?.isCollapsed !== false ? head.querySelector('[data-collapse]') : null
-  const el = headToggle ?? t.closest('[data-uncommitted],[data-branch],[data-nav],[data-format],[data-act],[data-show],[data-expand],[data-collapse],[data-copy],[data-file-comment],[data-goto],[data-edit],[data-remove],[data-jump],[data-describe-edit],[data-send-now],[data-remove-at],[data-thread-act],[data-commit],[data-version]')
+  const el = headToggle ?? t.closest('[data-uncommitted],[data-branch],[data-nav],[data-format],[data-act],[data-show],[data-expand],[data-collapse],[data-copy],[data-file-comment],[data-goto],[data-edit],[data-remove],[data-jump],[data-describe-edit],[data-send-now],[data-remove-at],[data-thread-act],[data-commit],[data-version],[data-ai-use],[data-ai-jump]')
   if (!t.closest('#submit') && !t.closest('[data-act="review"]')) $('#submit').hidden = true
   if (!el) return
   const d = el.dataset
@@ -2445,6 +2446,18 @@ document.addEventListener('click', event => {
   if (d.act === 'comments') {
     renderCommentViews()
     $('#comments-panel').hidden = !$('#comments-panel').hidden
+    $('#ai-panel').hidden = true
+  }
+  if (d.act === 'ai') openChat(!$('#ai-panel').hidden)
+  if (d.act === 'close-ai') $('#ai-panel').hidden = true
+  if (d.act === 'ai-send') sendQuestion()
+  if (d.act === 'ai-stop') runAction({ type: 'ask-stop' }).catch(() => {})
+  if (d.act === 'ai-new') runAction({ type: 'ask-new' }).then(r => chatNote(r.ok ? '' : r.message), () => chatNote('The review server did not answer.'))
+  if (d.act === 'ask-ai') askAboutLines(composerFor(el))
+  if (d.aiUse) useAnswer(Number(d.aiUse))
+  if (d.aiJump) {
+    const about = chat.messages[Number(d.aiJump)]?.about
+    if (about) jumpTo({ branch: about.branch, path: about.path, side: about.side, line: about.line })
   }
   if (d.act === 'close-comments') $('#comments-panel').hidden = true
   if (d.act === 'comments-tab' || d.act === 'gh-filter') {
@@ -2595,6 +2608,14 @@ document.addEventListener('keydown', event => {
   }
   if (event.target.closest('#picker input')) {
     if (event.key === 'Escape') closePicker()
+    return
+  }
+  if (event.target.id === 'ai-input') {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault()
+      sendQuestion()
+    }
+    if (event.key === 'Escape') $('#ai-panel').hidden = true
     return
   }
   if (event.key === 'Enter' && event.shiftKey && (event.metaKey || event.ctrlKey) && event.target.closest('.composer textarea')) {
@@ -2799,6 +2820,109 @@ comments = stored(`comments:${selected}`, [])
 restoreDraft()
 $('#back').href = `/?t=${encodeURIComponent(token)}`
 poll()
+
+/* asking Claude Code about the PR: the server runs it read-only on the user's own subscription (server/ai.mjs) */
+
+let chat = { version: -1, messages: [] }
+let chatPolling = false
+
+async function pollChat() {
+  if (chatPolling) return
+  chatPolling = true
+  for (;;) {
+    // the first load happens even while hidden, so the panel shows the conversation when it appears
+    while (document.hidden && chat.version >= 0) await new Promise(resolve => document.addEventListener('visibilitychange', resolve, { once: true }))
+    try {
+      const next = await api(`/chat?v=${chat.version}`)
+      if (next.version === chat.version) continue
+      chat = { ...next, messages: next.messages ?? [] }
+      renderChat()
+    } catch {
+      await new Promise(resolve => setTimeout(resolve, 3000))
+    }
+  }
+}
+
+function openChat(close = false) {
+  $('#ai-panel').hidden = close
+  if (close) return
+  $('#comments-panel').hidden = true
+  pollChat()
+  renderChat()
+  $('#ai-input').focus()
+}
+
+const chatNote = text => {
+  $('#ai-note').textContent = text
+  $('#ai-note').hidden = !text
+}
+
+function chatItem(m, i) {
+  if (m.role === 'you') {
+    const pr = stackRows().length > 1 && m.pr ? `<span class="muted">#${m.pr}</span>` : ''
+    const about = m.about ? `<button class="ai-about" data-ai-jump="${i}" title="Show these lines">${esc(m.about.path.split('/').pop())} · ${esc(rangeLabel(m.about))}</button>` : ''
+    return `<div class="ai-msg you">${pr || about ? `<div class="ai-meta">${about}${pr}</div>` : ''}<div class="ai-text">${esc(m.text)}</div></div>`
+  }
+  const body = m.html ? `<div class="markdown">${cleanHtml(m.html)}</div>` : m.text ? `<div class="ai-text">${esc(m.text)}</div>` : ''
+  const activity = m.running ? `<div class="ai-activity">${esc(m.activity || 'Writing…')}</div>` : ''
+  const error = m.error ? `<div class="ai-error">${esc(m.error)}${m.fix ? `<code>${esc(m.fix)}</code>` : ''}</div>` : ''
+  const use = !m.running && !m.error && m.text ? `<div class="ai-actions"><button class="btn invisible" data-ai-use="${i}" title="Start a review comment with this answer">Use as comment</button></div>` : ''
+  return `<div class="ai-msg claude">${body}${activity}${error}${use}</div>`
+}
+
+function renderChat() {
+  const log = $('#ai-log')
+  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40
+  const busy = chat.messages.some(m => m.running)
+  log.innerHTML = chat.messages.length
+    ? chat.messages.map(chatItem).join('')
+    : `<div class="empty-note">Ask what a change does, whether something could break or where a function is used. Claude Code reads this PR's files on your Mac with your Claude subscription and can't change anything.<br><br>To ask about lines, select them in the diff and choose <strong>Ask Claude</strong>.</div>`
+  if (atEnd) log.scrollTop = log.scrollHeight
+  const button = $('#ai-panel [data-act="ai-send"], #ai-panel [data-act="ai-stop"]')
+  button.dataset.act = busy ? 'ai-stop' : 'ai-send'
+  button.textContent = busy ? 'Stop' : 'Ask'
+  button.classList.toggle('primary', !busy)
+  $('#ai-panel [data-act="ai-new"]').disabled = busy || !chat.messages.length
+}
+
+async function ask(question, about) {
+  openChat()
+  chatNote('')
+  const result = await runAction({ type: 'ask', number: selectedRow()?.pr?.number, question, about }).catch(() => null)
+  if (!result?.ok) chatNote(result?.message ?? 'The review server did not answer.')
+  return !!result?.ok
+}
+
+async function sendQuestion() {
+  const input = $('#ai-input')
+  const question = input.value.trim()
+  if (!question) return input.focus()
+  input.value = ''
+  if (!(await ask(question))) input.value = question
+}
+
+function askAboutLines(composer) {
+  if (!composer) return
+  const question = composer.text?.trim() || (isFile(composer) ? 'What does this file change, and is anything wrong with it?' : 'What do these lines do, and is anything wrong with them?')
+  const about = isFile(composer) ? undefined : { path: composer.path, side: composer.side, start: composer.start, line: composer.line, code: codeAt(composer) }
+  closeComposer(composer)
+  ask(isFile(composer) ? `About \`${composer.path}\`: ${question}` : question, about)
+}
+
+// an answer about lines starts a comment on them, any other answer goes into the review's summary; nothing is posted
+function useAnswer(index) {
+  const answer = chat.messages[index]
+  const about = chat.messages[index - 1]?.about
+  if (!answer?.text) return
+  if (about && about.branch === selected) {
+    openComposer({ path: about.path, side: about.side, start: about.start, line: about.line, text: answer.text })
+    jumpTo({ branch: about.branch, path: about.path, side: about.side, line: about.line })
+    return
+  }
+  $('#summary').value = [$('#summary').value.trim(), answer.text].filter(Boolean).join('\n\n')
+  saveDraft()
+  if ($('#submit').hidden) document.querySelector('[data-act="review"]')?.click()
+}
 
 /* beyond the diff: conversation, editing comments and the PR, checks, merging */
 

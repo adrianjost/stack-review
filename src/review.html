@@ -93,6 +93,20 @@
       </div>
       <div id="comments-list"></div>
     </aside>
+    <aside id="ai-panel" aria-label="Ask Claude" hidden>
+      <div class="panel-head">
+        <strong>Ask Claude</strong>
+        <span class="spacer"></span>
+        <button class="btn invisible" data-act="ai-new" title="Start over: Claude forgets this conversation">New chat</button>
+        <button class="btn icon invisible" data-act="close-ai" title="Close">✕</button>
+      </div>
+      <div id="ai-log" aria-live="polite"></div>
+      <div class="ai-ask">
+        <div id="ai-note" class="ai-error" role="alert" hidden></div>
+        <textarea id="ai-input" rows="3" placeholder="Ask about this PR…"></textarea>
+        <div class="ai-ask-foot"><span class="muted">↵ to ask, ⇧↵ for a new line</span><span class="spacer"></span><button class="btn primary" data-act="ai-send">Ask</button></div>
+      </div>
+    </aside>
     <script src="app.js"></script>
   </body>
 </html>

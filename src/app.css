@@ -1233,7 +1233,8 @@ table:not(.split) tr.thread > td {
   color: var(--muted);
 }
 
-#comments-panel {
+#comments-panel,
+#ai-panel {
   position: fixed;
   top: 0;
   right: 0;
@@ -1247,8 +1248,118 @@ table:not(.split) tr.thread > td {
   box-shadow: var(--shadow);
 }
 
-#comments-panel[hidden] {
+#comments-panel[hidden],
+#ai-panel[hidden] {
   display: none;
+}
+
+#ai-log {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+}
+
+.ai-msg {
+  margin-bottom: 12px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.ai-msg.you {
+  margin-left: 32px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--canvas);
+}
+
+.ai-meta {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+
+.ai-about {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ai-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ai-activity {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  animation: ai-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes ai-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.ai-error {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--del-line);
+  color: var(--del);
+  font-size: 13px;
+}
+
+.ai-error code {
+  display: block;
+  margin-top: 6px;
+  font-family: var(--mono);
+  color: var(--text);
+}
+
+.ai-error[hidden] {
+  display: none;
+}
+
+.ai-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+
+.ai-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-top: 1px solid var(--border-muted);
+}
+
+.ai-ask textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  resize: vertical;
+}
+
+.ai-ask-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
 }
 
 .panel-head {
