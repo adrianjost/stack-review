@@ -653,7 +653,9 @@ const server = http.createServer(async (req, res) => {
       if (!sections) return send(res, 400, { error: 'Each section needs a title and a GitHub search query.' })
       config = { ...config, sections }
       await writeFile(configFile, JSON.stringify(config, null, 2))
-      refresh(inbox)
+      // a refresh already running searches the old sections, so another one follows it
+      if (inbox.refreshing) inbox.refreshing.then(() => refresh(inbox))
+      else refresh(inbox)
       return send(res, 200, { ok: true })
     }
     if (url.pathname === '/api/config') return send(res, 200, { ...config, defaults: DEFAULT_SECTIONS })

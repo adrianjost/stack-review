@@ -1,6 +1,6 @@
 import './find.js'
 import { blockValue, stackBlocks } from './blocks.js'
-import { sharedPrefix } from './titles.js'
+import { sharedPrefix, withoutPrefix } from './titles.js'
 
 const token = new URLSearchParams(location.search).get('t') ?? ''
 const $ = selector => document.querySelector(selector)
@@ -79,7 +79,9 @@ function ago(at) {
   const hours = Math.round(minutes / 60)
   if (hours < 24) return `${hours}h`
   const days = Math.round(hours / 24)
-  return days < 30 ? `${days}d` : new Date(at).toLocaleDateString()
+  // short enough for the fixed time column; the full date is in the cell's tooltip
+  if (days < 30) return `${days}d`
+  return days < 365 ? `${Math.round(days / 30.4)}mo` : `${Math.round(days / 365)}y`
 }
 
 function labelInk(color) {
@@ -127,17 +129,22 @@ function blockHtml(block) {
   const prefix = sharedPrefix(block.map(i => i.title))
   const [, value, dir, label] = SORTS[sortBy]
   const at = label && blockValue(block, value, dir)
+  const authors = [...new Map(block.map(i => [i.author, i.avatar])).entries()]
+  const who = authors.length === 1 ? authors[0][0] : `${authors.length} people`
   return `<div class="stack-block">
     <a class="stack-head" href="${esc(reviewUrl(first.repo, first.number))}" title="Open the lowest of these PRs">
-      <span class="stack-icon">≡</span><strong>${esc(prefix.trim() || 'Stack')}</strong>
-      <span class="muted">${esc([...new Set(block.map(i => i.author))].join(', '))} · ${block.length} of its ${first.stack.size} PRs</span>
+      <span class="avatars" title="${esc(authors.map(([name]) => name).join(', '))}">${authors.map(([, url]) => avatar(url)).join('')}</span>
+      <span class="pr-main"><span class="pr-title"><span class="stack-icon">≡</span>${esc(prefix.replace(/[\s:|/–—-]+$/, '') || 'Stack')}</span>
+        <span class="pr-meta muted">${esc(who)} · ${esc(first.repo)} · ${block.length} of its ${first.stack.size} PRs</span></span>
       ${at ? `<span class="pr-time muted" title="${esc(`${label} ${new Date(at).toLocaleString()}`)}">${ago(Date.parse(at))}</span>` : ''}
     </a>
-    ${block.map(item => prRow(item, prefix)).join('')}
+    ${block.map(item => prRow(item, prefix, authors.length > 1)).join('')}
   </div>`
 }
 
-function prRow(item, prefix = '') {
+/** One PR; inside a stack (`prefix` given) it is one compact line, as the stack's header names the author and repo. */
+function prRow(item, prefix, showAuthor) {
+  const inStack = prefix !== undefined
   const viewer = data.viewer?.login
   const reReview = item.requested.includes(viewer) && item.reviews.some(r => r.login === viewer)
   const labels = item.labels
@@ -147,11 +154,14 @@ function prRow(item, prefix = '') {
   const more = item.labels.length > 2 ? `<span class="label more" title="${esc(item.labels.slice(2).map(l => l.name).join(', '))}">+${item.labels.length - 2}</span>` : ''
   const state =
     item.state === 'MERGED' ? '<span class="badge merged">Merged</span>' : item.state === 'CLOSED' ? '<span class="badge closed">Closed</span>' : item.isDraft ? '<span class="badge">Draft</span>' : ''
-  return `<a class="pr-row${isUnread(item) ? ' unread' : ''}${focusKey === keyOf(item) ? ' focused' : ''}" href="${esc(reviewUrl(item.repo, item.number))}" data-key="${esc(keyOf(item))}" data-updated="${esc(item.updatedAt)}">
+  const meta = inStack
+    ? `${showAuthor ? `${esc(item.author)} · ` : ''}#${item.number}`
+    : `${esc(item.author)} · ${esc(item.repo)} #${item.number}`
+  return `<a class="pr-row${inStack ? ' in-stack' : ''}${isUnread(item) ? ' unread' : ''}${focusKey === keyOf(item) ? ' focused' : ''}" href="${esc(reviewUrl(item.repo, item.number))}" data-key="${esc(keyOf(item))}" data-updated="${esc(item.updatedAt)}">
     <span class="unread-dot" title="Updated since you last opened it"></span>
-    ${avatar(item.avatar)}
-    <span class="pr-main"><span class="pr-title" title="${esc(item.title)}">${esc(item.title.slice(prefix.length))}</span>
-      <span class="pr-meta muted">${esc(item.author)} · ${esc(item.repo)} #${item.number}${reReview ? ' · <span class="re-review">re-review</span>' : ''}</span></span>
+    ${inStack ? '' : avatar(item.avatar)}
+    <span class="pr-main"><span class="pr-title" title="${esc(item.title)}">${esc(withoutPrefix(item.title, prefix ?? ''))}</span>
+      <span class="pr-meta muted">${meta}${reReview ? ' · <span class="re-review">re-review</span>' : ''}</span></span>
     <span class="pr-tags">${state}${labels}${more}</span>
     <span class="pr-stack" title="${item.stack ? `Layer ${item.stack.layer} of a stack of ${item.stack.size} PRs` : ''}">${item.stack ? `<span class="stack-icon">≡</span>${item.stack.layer}/${item.stack.size}` : ''}</span>
     <span class="pr-threads" title="Unresolved review threads">${item.openThreads ? `💬 ${item.openThreads}` : ''}</span>
@@ -256,6 +266,8 @@ function renderEditor() {
       <input data-field="title" value="${esc(s.title)}" placeholder="Title" aria-label="Title">
       <input data-field="query" value="${esc(s.query)}" placeholder="is:pr is:open review-requested:@me" aria-label="GitHub search query">
       <label title="Fetch these PRs' code in the background"><input type="checkbox" data-field="prefetch"${s.prefetch ? ' checked' : ''}> Preload</label>
+      <button type="button" class="btn icon invisible" data-move-row="${i}" data-step="-1" title="Move up" aria-label="Move section up"${i === 0 ? ' disabled' : ''}>↑</button>
+      <button type="button" class="btn icon invisible" data-move-row="${i}" data-step="1" title="Move down" aria-label="Move section down"${i === draft.length - 1 ? ' disabled' : ''}>↓</button>
       <button type="button" class="btn icon invisible" data-remove-row="${i}" title="Remove this section">✕</button>
     </div>`,
     )
@@ -333,8 +345,27 @@ document.addEventListener('click', event => {
   }
   if (act === 'save-sections') {
     post('/api/config', { sections: draft })
-      .then(() => $('#editor').close())
+      .then(() => {
+        $('#editor').close()
+        // the new order shows at once; the refresh after it brings new and renamed sections
+        // by query, which a rename leaves alone; sections not in the draft go last
+        const rank = section => draft.findIndex(d => d.query.trim() === section.query) >>> 0
+        if (data?.sections) {
+          data = { ...data, sections: [...data.sections].sort((a, b) => rank(a) - rank(b)) }
+          render()
+        }
+      })
       .catch(() => ($('#editor-error').textContent = 'Each section needs a title and a query.'))
+  }
+  const move = t.closest('[data-move-row]')
+  if (move) {
+    const from = Number(move.dataset.moveRow)
+    const to = from + Number(move.dataset.step)
+    draft.splice(to, 0, ...draft.splice(from, 1))
+    renderEditor()
+    // keep focus on the moved row's button, so it can be moved again right away
+    const again = document.querySelector(`[data-move-row="${to}"][data-step="${move.dataset.step}"]`)
+    ;(again?.disabled ? document.querySelector(`[data-move-row="${to}"]:not([disabled])`) : again)?.focus()
   }
   const remove = t.closest('[data-remove-row]')
   if (remove) {

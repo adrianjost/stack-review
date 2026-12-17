@@ -2,7 +2,7 @@ import hljs from 'highlight.js/lib/common'
 import { diffLines, diffWordsWithSpace } from 'diff'
 import DOMPurify from 'dompurify'
 import { codeRuns, inCode, indentUnit, shiftLines } from './code-edit.js'
-import { sharedPrefix } from './titles.js'
+import { sharedPrefix, withoutPrefix } from './titles.js'
 import './find.js'
 
 const query = new URLSearchParams(location.search)
@@ -1085,7 +1085,7 @@ function renderStack() {
           ? `<span class="stat" title="Lines added and removed against the parent branch"><span class="add">+${row.diff.added}</span> <span class="del">−${row.diff.removed}</span></span>`
           : ''
         const name = pr
-          ? `<span class="title">${esc(pr.title.slice(prefix.length))}</span>`
+          ? `<span class="title">${esc(withoutPrefix(pr.title, prefix))}</span>`
           : row.title
             ? `<span class="title">${esc(row.title)}</span>`
             : `<span class="title ${row.isTrunk ? '' : 'branch'}">${esc(row.branch)}</span>`
@@ -2285,7 +2285,7 @@ function nextUp() {
 }
 
 function showNextUp(message, row) {
-  const label = row && `${waitsForYou(row.pr) ? 'Next for you' : 'Next in stack'}: ${row.pr ? `#${row.pr.number} ${row.pr.title.slice(titlePrefix.length)}` : row.branch}`
+  const label = row && `${waitsForYou(row.pr) ? 'Next for you' : 'Next in stack'}: ${row.pr ? `#${row.pr.number} ${withoutPrefix(row.pr.title, titlePrefix)}` : row.branch}`
   $('#next-up').innerHTML = `<span>${esc(message)}</span>${
     row ? `<button class="btn primary" data-branch="${esc(row.branch)}" title="${esc(label)}">${esc(label)}</button>` : '<span class="muted">Nothing else in this stack waits for your review.</span>'
   }<button class="btn icon invisible" data-act="close-next-up" title="Close" aria-label="Close">✕</button>`

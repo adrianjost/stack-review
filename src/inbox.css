@@ -288,7 +288,7 @@ body.inbox-page {
 
 .editor-row {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr) auto 28px;
+  grid-template-columns: 200px minmax(0, 1fr) auto 28px 28px 28px;
   gap: 8px;
   align-items: center;
   margin: 8px 0;
@@ -324,14 +324,19 @@ body.inbox-page {
 }
 
 .stack-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: 8px auto minmax(0, 1fr) 36px;
   align-items: center;
   gap: 10px;
-  min-width: 0;
-  padding: 6px 12px;
-  font-size: 12px;
+  padding: 8px 12px;
   color: var(--text);
   background: var(--canvas);
+}
+
+/* the dot column stays empty, so avatars and titles line up with single PRs */
+.stack-head > .avatars {
+  grid-column: 2;
+  display: flex;
 }
 
 .stack-head:hover {
@@ -339,26 +344,53 @@ body.inbox-page {
   background: var(--selected);
 }
 
-/* centred over the dot and avatar columns, so the header text starts where the titles do */
+.stack-head .pr-title {
+  font-weight: 600;
+}
+
 .stack-head .stack-icon {
-  flex: 0 0 42px;
-  margin: 0;
-  text-align: center;
+  margin: 0 6px 0 0;
   color: var(--muted);
 }
 
-.stack-head strong {
-  white-space: nowrap;
+/* several authors overlap like GitHub's co-authors and spread out on hover */
+.avatars .avatar + .avatar {
+  margin-left: -12px;
+  transition: margin-left 0.15s;
 }
 
-.stack-head .muted {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.stack-head:hover .avatars .avatar + .avatar {
+  margin-left: 2px;
 }
 
-.stack-head .pr-time {
-  margin-left: auto;
+.avatars .avatar {
+  box-shadow: 0 0 0 2px var(--canvas);
+}
+
+/* a stack's PRs: one compact line each, indented under the header, on a line that ties them together */
+.pr-row.in-stack {
+  position: relative;
+  grid-template-columns: 8px minmax(0, 1fr) auto 44px 44px 18px 18px 84px 36px;
+  padding: 5px 12px 5px 62px;
+}
+
+.pr-row.in-stack::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 41px;
+  border-left: 2px solid var(--border);
+}
+
+.pr-row.in-stack .pr-main {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.pr-row.in-stack .pr-meta {
+  flex: none;
 }
 
 .keys {
