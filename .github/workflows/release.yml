@@ -12,6 +12,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -21,6 +23,9 @@ jobs:
         run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
       - run: sh scripts/build-app.sh
       - name: Publish
-        run: gh release create "$GITHUB_REF_NAME" build/Stack-Review.zip --title "$GITHUB_REF_NAME" --generate-notes
+        # only the highest version becomes "latest", which the app updates to: a slower run of an older tag must not take it
+        run: |
+          highest=$(git tag -l 'v*' --sort=-v:refname | head -1)
+          gh release create "$GITHUB_REF_NAME" build/Stack-Review.zip --title "$GITHUB_REF_NAME" --generate-notes --latest=$([ "$highest" = "$GITHUB_REF_NAME" ] && echo true || echo false)
         env:
           GH_TOKEN: ${{ github.token }}
