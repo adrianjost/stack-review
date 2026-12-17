@@ -1,3 +1,5 @@
+import './find.js'
+
 const token = new URLSearchParams(location.search).get('t') ?? ''
 const $ = selector => document.querySelector(selector)
 const esc = text =>

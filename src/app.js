@@ -2,6 +2,7 @@ import hljs from 'highlight.js/lib/common'
 import { diffLines, diffWordsWithSpace } from 'diff'
 import DOMPurify from 'dompurify'
 import { sharedPrefix } from './titles.js'
+import './find.js'
 
 const query = new URLSearchParams(location.search)
 const token = query.get('t') ?? ''
