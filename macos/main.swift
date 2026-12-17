@@ -241,9 +241,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       webView.evaluateJavaScript(ProcessInfo.processInfo.environment["STACK_REVIEW_DEBUG_JS"] ?? "document.body.innerText.slice(0, 300)") { text, error in
         FileHandle.standardError.write(Data("page text: \(text ?? error ?? "")\n".utf8))
       }
-      webView.takeSnapshot(with: nil) { image, _ in
-        guard let tiff = image?.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
-        try? png.write(to: URL(fileURLWithPath: path))
+      // STACK_REVIEW_SNAPSHOT_DELAY=<seconds> waits for UI the debug script opens asynchronously
+      let delay = Double(ProcessInfo.processInfo.environment["STACK_REVIEW_SNAPSHOT_DELAY"] ?? "") ?? 0
+      DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+        webView.takeSnapshot(with: nil) { image, _ in
+          guard let tiff = image?.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
+          try? png.write(to: URL(fileURLWithPath: path))
+        }
       }
     }
   }
