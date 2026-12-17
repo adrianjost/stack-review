@@ -466,9 +466,15 @@ function writtenHtml(text, at) {
   return `${runs.join('\n')}\n`
 }
 
+// a comment box with its code drawn in color by a layer under the see-through text
+const highlighted = (textarea, text, at) => `<div class="hl-edit"><pre class="hl-layer" aria-hidden="true">${writtenHtml(text, at)}</pre>${textarea}</div>`
+
+// the lines a comment box is about: a new comment's, or the thread's when replying or editing in one
+const writtenAt = area => composerFor(area) ?? threadList().find(t => t.id === area.closest('[data-thread]')?.dataset.thread)
+
 const paintWritten = area => {
   const layer = area.previousElementSibling
-  if (layer?.classList.contains('hl-layer')) layer.innerHTML = writtenHtml(area.value, composerFor(area))
+  if (layer?.classList.contains('hl-layer')) layer.innerHTML = writtenHtml(area.value, writtenAt(area))
 }
 
 // Tab and ⇧Tab indent the lines of a code block in a comment box, in the file's indent; elsewhere Tab moves on as usual
@@ -476,7 +482,7 @@ function indentCode(event) {
   const area = event.target
   if (event.metaKey || event.ctrlKey || event.altKey || !area.matches?.('.hl-edit textarea') || !inCode(area.value, area.selectionStart)) return false
   event.preventDefault()
-  const file = files.find(f => f.path === composerFor(area)?.path)
+  const file = files.find(f => f.path === writtenAt(area)?.path)
   const unit = indentUnit([...(file?.hunks ?? []).flatMap(h => h.lines.map(l => l.text)), ...area.value.split('\n')])
   const { selectionStart: from, selectionEnd: to, value } = area
   // insertText keeps ⌘Z working and fires input, which saves the draft and paints the code
@@ -493,7 +499,7 @@ function indentCode(event) {
 function composerBox(composer) {
   const reply = !!composer.replyTo
   return `<div class="composer" data-box="${esc(boxKey(composer))}">
-    <div class="hl-edit"><pre class="hl-layer" aria-hidden="true">${writtenHtml(composer.text ?? '', composer)}</pre><textarea placeholder="${`Leave a comment on ${rangeLabel(composer)}…`}">${esc(composer.text ?? '')}</textarea></div>
+    ${highlighted(`<textarea placeholder="${`Leave a comment on ${rangeLabel(composer)}…`}">${esc(composer.text ?? '')}</textarea>`, composer.text ?? '', composer)}
     <div class="actions">${composer.side === 'new' && !reply && !isFile(composer) ? '<button class="btn invisible" data-act="suggest" title="Suggest a replacement for the selected lines">± Suggest change</button>' : ''}${reply ? '' : '<button class="btn invisible" data-act="ask-ai" title="Ask Claude Code about these lines instead of commenting">Ask Claude</button>'}<span class="spacer"></span>
       <button class="btn" data-act="cancel" title="Esc">Cancel</button>
       <button class="btn" data-act="send-now" title="Post just this comment to GitHub now, without the rest of the review">Add single comment${SEND_KEY}</button>
@@ -630,7 +636,7 @@ function noteBox(thread, inReview) {
   }
   const id = `data-thread="${esc(thread.id)}"`
   return `<div class="composer thread-note" ${id}>
-    <textarea placeholder="Reply…">${esc(note.text)}</textarea>
+    ${highlighted(`<textarea placeholder="Reply…">${esc(note.text)}</textarea>`, note.text, thread)}
     <div class="actions"><span class="muted hint">Esc to cancel</span>
       <button class="btn" data-thread-act="note-cancel" ${id}>Cancel</button>
       <button class="btn" data-thread-act="note-reply" ${id} title="Post this reply on GitHub now, without the rest of the review">Reply now${SEND_KEY}</button>
@@ -3172,7 +3178,7 @@ const commentButtons = (kind, c) =>
   (c.canDelete ? `<button class="btn invisible" data-pr-act="delete" data-kind="${kind}" data-id="${esc(c.id)}" title="Delete this comment on GitHub">Delete</button>` : '')
 
 const editBox = (kind, c) =>
-  `<div class="edit-box" data-draft-box>${draftField(`edit:${c.id}`, 'Comment', c.body)}<div class="actions"><span class="error" role="alert"></span>
+  `<div class="edit-box" data-draft-box>${highlighted(draftField(`edit:${c.id}`, 'Comment', c.body), drafts.get(`edit:${c.id}`), findComment(c.id).thread)}<div class="actions"><span class="error" role="alert"></span>
     <button class="btn" data-pr-act="edit-cancel" data-id="${esc(c.id)}">Cancel</button>
     <button class="btn primary" data-pr-act="edit-save" data-kind="${kind}" data-id="${esc(c.id)}">Save${SAVE_KEY}</button></div></div>`
 

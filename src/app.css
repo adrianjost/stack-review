@@ -936,22 +936,23 @@ textarea {
 }
 
 .hl-layer,
-.composer .hl-edit textarea {
+div.hl-edit textarea {
   tab-size: 4;
 }
 
-.composer .hl-edit textarea {
+/* div.: outranks the boxes' own textarea colors */
+div.hl-edit textarea {
   position: relative;
   color: transparent;
   caret-color: var(--text);
   background: transparent;
 }
 
-.composer .hl-edit textarea::placeholder {
+div.hl-edit textarea::placeholder {
   color: var(--muted);
 }
 
-.composer .hl-edit textarea::selection {
+div.hl-edit textarea::selection {
   background: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
