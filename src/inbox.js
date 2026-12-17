@@ -29,7 +29,8 @@ const store = (key, value) => {
 let data = { version: -1 }
 let collapsed = new Set(stored('inbox-collapsed', []))
 let repoFilter = stored('inbox-repo', '')
-let sortBy = stored('inbox-sort', '')
+// each section sorts on its own (stored by section); sortBy is the one of the section being drawn
+let sortBy = ''
 
 // the viewer's own request when there is one ("waiting on me"), else the longest-waiting pending reviewer
 const waitingSince = item => item.requestedAt?.[data.viewer?.login] ?? Object.values(item.requestedAt ?? {}).sort()[0]
@@ -44,8 +45,18 @@ const SORTS = {
   'updated-asc': ['Least recently updated', i => i.updatedAt, 1, 'Updated'],
   'size-asc': ['Smallest first', i => i.additions + i.deletions, 1],
   'size-desc': ['Largest first', i => i.additions + i.deletions, -1],
+  'merged-desc': ['Recently merged', i => i.mergedAt, -1, 'Merged'],
 }
-if (!SORTS[sortBy]) sortBy = ''
+
+/** A section's sort: the one picked for it, else one that fits its search, else the inbox-wide pick of earlier versions. */
+function sortOf(section) {
+  const picked = stored(`sort:${section.title}`, undefined)
+  if (picked !== undefined && SORTS[picked]) return picked
+  if (/(^|\s)is:merged\b/.test(section.query ?? '')) return 'merged-desc'
+  if (/(^|\s)review-requested:/.test(section.query ?? '')) return 'waiting-desc'
+  const legacy = stored('inbox-sort', '')
+  return SORTS[legacy] ? legacy : ''
+}
 // stacks are reviewed bottom-up, so each stack's PRs form one block, lowest first; sizes add up per stack
 const blocksOf = items => {
   const [, value, dir] = SORTS[sortBy]
@@ -186,7 +197,7 @@ function prRow(item, prefix, showAuthor) {
     .slice(0, 2)
     .map(l => `<span class="label" data-color="${/^[0-9a-f]{6}$/i.test(l.color) ? l.color : '8b949e'}" title="${esc(l.description ?? l.name)}">${esc(l.name)}</span>`)
     .join('')
-  const more = item.labels.length > 2 ? `<span class="label more" title="${esc(item.labels.slice(2).map(l => l.name).join(', '))}">+${item.labels.length - 2}</span>` : ''
+  const more = item.labels.length > 2 ? `<span class="label label-more" title="${esc(item.labels.slice(2).map(l => l.name).join(', '))}">+${item.labels.length - 2}</span>` : ''
   const state =
     item.state === 'MERGED' ? '<span class="badge merged">Merged</span>' : item.state === 'CLOSED' ? '<span class="badge closed">Closed</span>' : item.isDraft ? '<span class="badge">Draft</span>' : ''
   const meta = inStack
@@ -210,7 +221,7 @@ function prRow(item, prefix, showAuthor) {
 function timeCell(item) {
   const [, value, , label = 'Updated'] = SORTS[sortBy]
   const at = label === 'Updated' ? item.updatedAt : value(item)
-  return `<span class="pr-time muted" title="${esc(at ? `${label} ${new Date(at).toLocaleString()}` : 'No review requested')}">${at ? ago(Date.parse(at)) : '–'}</span>`
+  return `<span class="pr-time muted" title="${esc(at ? `${label} ${new Date(at).toLocaleString()}` : label === 'Review requested' ? 'No review requested' : '')}">${at ? ago(Date.parse(at)) : '–'}</span>`
 }
 
 function activityRow(note) {
@@ -226,7 +237,8 @@ function activityRow(note) {
 function sectionsShown() {
   const sections = (data.sections ?? []).map((s, i) => {
     const items = s.items.filter(matches)
-    return { key: `s:${s.title}`, title: s.title, error: s.error, total: s.count, shown: items.length, rows: blocksOf(items).map(blockHtml), index: i }
+    sortBy = sortOf(s)
+    return { key: `s:${s.title}`, title: s.title, sort: sortBy, error: s.error, total: s.count, shown: items.length, rows: blocksOf(items).map(blockHtml), index: i }
   })
   const notes = (data.activity ?? []).filter(n => (!repoFilter || n.repo === repoFilter) && matches({ ...n, author: '', headRefName: '', labels: [] }))
   const activity = { key: 'activity', title: 'Activity on your work', error: data.activityError, total: notes.length, shown: notes.length, rows: notes.map(activityRow) }
@@ -259,7 +271,13 @@ function render() {
       const closed = collapsed.has(s.key) || !s.shown
       const capped = s.total > s.shown && !$('#filter').value && !repoFilter && s.key !== 'activity' ? `<div class="more muted">Showing the latest ${s.shown} of ${s.total}.</div>` : ''
       return `<section class="box${closed ? ' closed' : ''}" id="${esc(s.key)}">
-        <header data-toggle="${esc(s.key)}"><span class="chevron-icon">›</span><strong>${esc(s.title)}</strong><span class="muted">${s.shown}</span>${s.error ? `<span class="error" title="${esc(s.error)}">⚠ ${esc(s.error)}</span>` : ''}</header>
+        <header data-toggle="${esc(s.key)}"><span class="chevron-icon">›</span><strong>${esc(s.title)}</strong><span class="muted">${s.shown}</span>${s.error ? `<span class="error" title="${esc(s.error)}">⚠ ${esc(s.error)}</span>` : ''}${
+          s.sort === undefined
+            ? ''
+            : `<select class="section-sort" data-sort-section="${esc(s.title)}" aria-label="Sort ${esc(s.title)}">${Object.entries(SORTS)
+                .map(([key, [label]]) => `<option value="${key}"${key === s.sort ? ' selected' : ''}>${esc(label)}</option>`)
+                .join('')}</select>`
+        }</header>
         ${closed ? '' : `<div class="rows">${s.rows.join('')}</div>${capped}`}
       </section>`
     })
@@ -351,7 +369,7 @@ document.addEventListener('click', event => {
     else store(`seen:${row.dataset.key}`, Date.parse(row.dataset.updated))
     return
   }
-  const toggle = t.closest('[data-toggle]')
+  const toggle = !t.closest('select') && t.closest('[data-toggle]')
   if (toggle) {
     event.preventDefault()
     const key = toggle.dataset.toggle
@@ -419,12 +437,10 @@ document.addEventListener('input', event => {
   if (event.target.id === 'filter') render()
 })
 
-$('#sort').innerHTML = Object.entries(SORTS)
-  .map(([key, [label]]) => `<option value="${key}"${key === sortBy ? ' selected' : ''}>${esc(label)}</option>`)
-  .join('')
-$('#sort').addEventListener('change', event => {
-  sortBy = event.target.value
-  store('inbox-sort', sortBy)
+document.addEventListener('change', event => {
+  const section = event.target.dataset?.sortSection
+  if (section === undefined) return
+  store(`sort:${section}`, event.target.value)
   render()
 })
 
@@ -450,7 +466,12 @@ document.addEventListener('keydown', event => {
   if (event.key === 'j') moveFocus(1)
   if (event.key === 'k') moveFocus(-1)
   if (event.key === 'r') api('/api/inbox?force=1&v=-1').then(update, () => {})
-  if (event.key === 's') $('#sort').focus()
+  // the sort of the section you are in, else of the first one
+  if (event.key === 's') {
+    event.preventDefault()
+    const row = visibleRows().find(r => r.dataset.key === focusKey)
+    ;(row?.closest('section') ?? document).querySelector('.section-sort')?.focus()
+  }
   if (event.key === 'e') openEditor()
   if (event.key === 'Enter' && focusKey) visibleRows().find(r => r.dataset.key === focusKey)?.click()
 })

@@ -3690,3 +3690,25 @@ body.cmd-held .peek td.peek-code {
 .peek tr.peek-hit > td {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
+
+/* on the blue selected row, status dots get a white edge and the halo turns white, so green, yellow and red stay readable */
+.row.selected svg circle {
+  stroke: #fff;
+}
+
+.row.selected svg circle:not([fill='none']) {
+  stroke-width: 1.5px;
+}
+
+/* resolved review threads fold from a chevron (or anywhere on their head), like the inbox's sections */
+.comment.gh.resolved > .comment-head {
+  cursor: pointer;
+}
+
+.thread-fold {
+  margin: -4px 0 -4px -6px;
+}
+
+.thread-fold.collapsed .chevron {
+  transform: rotate(-90deg);
+}

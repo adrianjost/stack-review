@@ -13,13 +13,12 @@
       <div class="nav-head"><strong>Inbox</strong><span id="viewer" class="muted"></span></div>
       <div id="nav-list"></div>
       <button class="btn invisible" data-act="edit-sections">Edit sections<kbd aria-hidden="true">e</kbd></button>
-      <p class="keys muted"><kbd>j</kbd><kbd>k</kbd> move between PRs<br /><kbd>↵</kbd> open the PR</p>
+      <p class="keys muted"><kbd>j</kbd><kbd>k</kbd> move between PRs<br /><kbd>↵</kbd> open the PR<br /><kbd>s</kbd> sort its section</p>
     </aside>
     <main>
       <header class="inbox-bar">
         <input id="filter" type="search" placeholder="Filter, or open any PR: paste its link or type owner/repo#123" autocomplete="off" /><kbd class="keys" aria-hidden="true">/</kbd>
         <select id="repo-filter" aria-label="Repository"></select>
-        <select id="sort" aria-label="Sort pull requests" title="Sort the PRs in every section"></select><kbd class="keys" aria-hidden="true">s</kbd>
         <span class="spacer"></span>
         <button id="update" class="btn primary" hidden></button>
         <span id="status" class="muted"></span>

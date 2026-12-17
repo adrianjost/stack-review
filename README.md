@@ -26,14 +26,14 @@ open "/Applications/Stack Review.app"
 - The dock badge counts the first section plus unread activity.
 - A stack's PRs show as one block, lowest first, so you review it bottom-up: a full-size header names the stack by the topic its titles share (`Login: …`, past each title's emoji; with no shared topic, Apple's on-device model names it from the titles, on Macs with Apple Intelligence), with its authors and repo, and the PRs below are compact, indented lines; its chevron collapses it (a collapsed stack says how many of its PRs were updated). The block sorts by its longest wait (or newest request, total size, …).
 - Reorder sections with ↑/↓ in **Edit sections**.
-- Sort every section by how long a review has waited, age, last update or size (`s`); the time column shows the date you sort by.
+- Each section sorts on its own (`s` in the section you are in): by how long a review has waited, age, last update, size or merge date. Review requests start with the longest wait, merged PRs with the latest merge; the time column shows the date you sort by.
 - Keys: `j`/`k`, `Enter`, `/` filter, `s` sort, `r` refresh.
 
 **Review**
 - The whole stack on the left: a PR whose base branch is another open PR's head branch sits on top of it, whatever tool made the stack.
 - Diffs split or unified, against the parent PR, the trunk or any earlier push the app has seen; per-commit views; whitespace toggle.
 - Comment on lines, ranges, files or the description, with suggested changes. Collect comments as a pending review and submit it as Comment, Approve or Request changes, or post a single comment right away.
-- Reply to, resolve and reopen threads. Edit and delete your own comments.
+- Reply to, resolve and reopen threads; resolved threads fold from their chevron. Edit and delete your own comments.
 - The conversation: comments and review summaries, with a box for new comments.
 - Edit the title and description, labels, reviewers (re-request a review), draft state.
 - Checks with their status and links to the logs; **Re-run failed** for GitHub Actions.

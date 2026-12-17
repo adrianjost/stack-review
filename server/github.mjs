@@ -63,7 +63,7 @@ export const splitRepo = repo => {
 /* inbox */
 
 const LIST_FIELDS =
-  'number title url isDraft state createdAt updatedAt additions deletions headRefName baseRefName isCrossRepository ' +
+  'number title url isDraft state createdAt updatedAt mergedAt additions deletions headRefName baseRefName isCrossRepository ' +
   'repository{nameWithOwner} author{login avatarUrl(size:40)} reviewDecision ' +
   'labels(first:10){nodes{name color description}} commits(last:1){nodes{commit{statusCheckRollup{state}}}} ' +
   'reviewThreads(first:100){nodes{isResolved}} ' +
@@ -103,6 +103,7 @@ function listItem(pr) {
     isDraft: pr.isDraft,
     createdAt: pr.createdAt,
     updatedAt: pr.updatedAt,
+    mergedAt: pr.mergedAt ?? null,
     additions: pr.additions,
     deletions: pr.deletions,
     headRefName: pr.headRefName,

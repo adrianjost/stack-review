@@ -564,6 +564,13 @@ let renderedThreads = new Set()
 const threadLine = t => t.line ?? t.originalLine ?? 1
 const isPlaced = t => !t.file && !t.outdated && !!t.line
 
+// the rest of a resolved thread's head folds it too, like sections and stacks in the inbox
+document.addEventListener('click', event => {
+  const head = event.target.closest?.('.comment.gh.resolved > .comment-head')
+  if (!head || event.target.closest('button, a, input, select, textarea')) return
+  head.querySelector('.thread-fold')?.click()
+})
+
 function threadCard(thread) {
   const first = thread.comments[0]
   const inReview = comments.some(c => c.thread?.id === thread.id)
@@ -571,8 +578,7 @@ function threadCard(thread) {
   const error = threadErrors.get(thread.id)
   const id = `data-thread="${esc(thread.id)}"`
   const buttons = (thread.resolved
-    ? `<button class="btn invisible" data-thread-act="toggle" ${id}>${shown ? 'Hide' : 'Show'}</button>` +
-      (thread.canToggle ? `<button class="btn invisible" data-thread-act="resolve" ${id}>Unresolve</button>` : '')
+    ? (thread.canToggle ? `<button class="btn invisible" data-thread-act="resolve" ${id}>Unresolve</button>` : '')
     : (inReview
         ? `<button class="btn invisible" data-thread-act="remove" ${id} title="Take your reply out of the pending review">Remove reply</button><button class="btn invisible" data-thread-act="add" ${id}>Edit reply</button>`
         : `<button class="btn invisible" data-thread-act="add" ${id}>Reply</button>`) +
@@ -587,7 +593,11 @@ function threadCard(thread) {
     )
     .join('')
   return `<div class="comment gh${thread.resolved ? ' resolved' : ''}" ${id}>
-    <div class="comment-head">${avatar({ avatarUrl: first?.avatar })}<strong>${esc(first?.author ?? '')}</strong>${ghBadge(first?.url)}${
+    <div class="comment-head">${
+      thread.resolved
+        ? `<button class="btn icon invisible thread-fold${shown ? '' : ' collapsed'}" data-thread-act="toggle" ${id} aria-expanded="${shown}" title="${shown ? 'Collapse' : 'Expand'} this resolved thread">${ICONS.chevron}</button>`
+        : ''
+    }${avatar({ avatarUrl: first?.avatar })}<strong>${esc(first?.author ?? '')}</strong>${ghBadge(first?.url)}${
       thread.outdated ? '<span class="badge">Outdated</span>' : ''
     }${thread.resolved ? '<span class="badge sent">Resolved</span>' : ''}${
       inReview ? '<span class="badge pending">Reply pending</span>' : ''

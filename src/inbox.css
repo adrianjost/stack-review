@@ -106,6 +106,11 @@ body.inbox-page {
   user-select: none;
 }
 
+.box > header .section-sort {
+  margin-left: auto;
+  font-size: 12px;
+}
+
 .box:not(.closed) > header {
   border-bottom: 1px solid var(--border-muted);
 }
@@ -194,8 +199,15 @@ body.inbox-page {
 
 .pr-tags {
   display: flex;
+  align-items: center;
   gap: 4px;
   font-size: 12px;
+}
+
+/* badges keep one line at their own size; the title column gives way instead */
+.pr-tags > * {
+  flex: none;
+  white-space: nowrap;
 }
 
 .pr-tags .label {
@@ -205,7 +217,7 @@ body.inbox-page {
   white-space: nowrap;
 }
 
-.label.more {
+.label-more {
   border: 1px solid var(--border);
 }
 
