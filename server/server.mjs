@@ -6,6 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { cleanUp } from './cleanup.mjs'
 import { changesFor, commentableLines, diffFor, fileFor, interdiffFor, isCloned, repoDir, syncRefs } from './git.mjs'
 import * as gh from './github.mjs'
 import { APP, CACHE } from './github.mjs'
@@ -140,6 +141,19 @@ async function openPrs(repo, maxAge) {
   return list
 }
 
+// a stack's PRs, fetched for one of them, serve its other PRs for 30 s: the next PR opens at once, and preloading several PRs of one stack fetches it once
+const recentStacks = new Map()
+function stackDetails(repo, numbers, onProgress) {
+  const key = `${repo}:${[...numbers].sort((a, b) => a - b)}`
+  for (const [k, hit] of recentStacks) if (Date.now() - hit.at > 30_000) recentStacks.delete(k)
+  if (recentStacks.has(key)) return recentStacks.get(key).result
+  // the promise is kept, so builds that start while it loads share it too
+  const result = gh.stackPrs(repo, numbers, onProgress)
+  recentStacks.set(key, { at: Date.now(), result })
+  result.catch(() => recentStacks.delete(key))
+  return result
+}
+
 /* inbox */
 
 const inbox = resource('inbox', buildInbox, 60_000)
@@ -202,7 +216,7 @@ async function buildStack(repo, number, note, shown) {
   const numbers = layout.rows.filter(r => r.pr).map(r => r.pr.number)
   const loading = done => (numbers.length > 1 ? `Loading the ${numbers.length} PRs of this stack from GitHub: ${done} done…` : 'Loading this PR from GitHub…')
   progress(loading(0))
-  const { viewer, prs, merge } = await gh.stackPrs(repo, numbers, done => progress(loading(done)))
+  const { viewer, prs, merge } = await stackDetails(repo, numbers, done => progress(loading(done)))
   const details = new Map(prs.map(pr => [pr.number, pr]))
   const branchOf = pr => (pr.isCrossRepository ? `${pr.headRepositoryOwner?.login ?? 'fork'}:${pr.headRefName}` : pr.headRefName)
   const root = details.get(layout.rows.at(-2).pr.number)
@@ -272,21 +286,29 @@ async function act(r, body) {
   const number = Number(body.number)
   const prOf = n => ctx?.rows.find(x => x.pr?.number === n)?.pr
   const changes = async result => {
-    if (result.ok) refresh(r)
+    if (!result.ok) return result
+    // fetched again, not from the stack's shared copy; a refresh already running started before the action, so another follows it
+    recentStacks.clear()
+    if (r.refreshing) r.refreshing.then(() => refresh(r))
+    else refresh(r)
+    // the inbox reloads as soon as it is looked at, so a reviewed PR leaves "Needs your review"
+    inbox.at = 0
     return result
   }
   switch (body.type) {
     case 'review': {
       const row = ctx?.rows.find(x => x.branch === body.branch && x.pr)
       if (!row) return { ok: false, message: 'Unknown PR: reload the page.' }
+      // line numbers belong to the diff the reviewer saw, not to a push that arrived while they wrote
+      const commit = /^[0-9a-f]{40}$/.test(body.head ?? '') ? body.head : row.pr.head
       return changes(
         await gh.submitReview({
           pr: row.pr,
           comments: Array.isArray(body.comments) ? body.comments : [],
           summary: body.summary,
           event: body.event,
-          commit: row.pr.head,
-          canComment: await commentableLines(ctx, row),
+          commit,
+          canComment: await commentableLines(ctx, row, commit),
         }),
       )
     }
@@ -327,6 +349,21 @@ async function act(r, body) {
       return { ok: false, message: `Unknown action ${body.type}` }
   }
 }
+
+/* cleanup: a minute after launch, so opening the app stays fast, then daily */
+
+async function cleanUpUnused() {
+  try {
+    const removed = await cleanUp()
+    // pages not shown for a week drop out of memory with their files
+    for (const [key, r] of resources) if (!r.refreshing && !r.waiters.length && !existsSync(stateFile(key))) resources.delete(key)
+    console.log(`cleanup: ${removed.states} saved pages, ${removed.refs} PR refs, clones ${removed.repos.join(', ') || 'none'} removed`)
+  } catch (error) {
+    console.error(`cleanup: ${error.message}`)
+  }
+}
+setTimeout(cleanUpUnused, 60_000).unref()
+setInterval(cleanUpUnused, 24 * 3600_000).unref()
 
 /* http */
 

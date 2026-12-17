@@ -1788,7 +1788,9 @@ function saveComposer(composer) {
   saveDraft()
 }
 
-const postReview = (list, { summary = '', event = 'COMMENT' } = {}) => runAction({ type: 'review', branch: selected, comments: list, summary, event })
+// head: the commit whose diff was on screen, since the diff is not reloaded while someone types
+const postReview = (list, { summary = '', event = 'COMMENT' } = {}) =>
+  runAction({ type: 'review', branch: selected, head: current?.branch === selected ? current.head : undefined, comments: list, summary, event })
 
 async function sendNow(comment, button) {
   button.disabled = true
@@ -2704,6 +2706,8 @@ setInterval(flushState, 1000)
 
 async function poll() {
   for (;;) {
+    // a hidden page asks for nothing, so GitHub is not queried for it; once shown it catches up at once
+    while (document.hidden && stackRows().length) await new Promise(resolve => document.addEventListener('visibilitychange', resolve, { once: true }))
     try {
       const next = await api(`/state?v=${state.version}`)
       $('#connection').className = 'connection'

@@ -199,7 +199,7 @@ const update = next => {
 async function poll() {
   for (;;) {
     // the first load happens even in a background window, so it shows content when it appears
-    if (document.hidden && data.at) await new Promise(resolve => document.addEventListener('visibilitychange', resolve, { once: true }))
+    while (document.hidden && data.at) await new Promise(resolve => document.addEventListener('visibilitychange', resolve, { once: true }))
     try {
       update(await api(`/api/inbox?v=${data.version}`))
     } catch {

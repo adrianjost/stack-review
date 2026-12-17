@@ -10,7 +10,7 @@ const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 // git asks gh for the token, so private repositories work without a credential helper of the user's own
 const AUTH = ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential']
 
-export const git = (dir, args) => run('git', ['-c', 'core.quotePath=false', ...AUTH, ...args], { cwd: dir, maxBuffer: MAX_BUFFER, okCodes: [0, 1] })
+export const git = (dir, args, input) => run('git', ['-c', 'core.quotePath=false', ...AUTH, ...args], { cwd: dir, input, maxBuffer: MAX_BUFFER, okCodes: [0, 1] })
 
 const cloning = new Map()
 
@@ -149,10 +149,10 @@ export async function fileFor(ctx, query) {
 }
 
 /** Lines GitHub takes review comments on: the PR's own diff with 3 lines of context, per path and side. */
-export async function commentableLines(ctx, row) {
+export async function commentableLines(ctx, row, head = row.ref) {
   const parentRef = refOf(ctx, row.parent)
-  const base = (await git(ctx.dir, ['merge-base', parentRef, row.ref])).stdout.trim()
-  const diff = (await git(ctx.dir, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-M', base, row.ref])).stdout
+  const base = (await git(ctx.dir, ['merge-base', parentRef, head])).stdout.trim()
+  const diff = (await git(ctx.dir, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-M', base, head])).stdout
   const ranges = new Map()
   let path
   let old
