@@ -2811,7 +2811,9 @@ body.conversations-view #commits-section {
 
 /* conversation, comment and PR editing */
 
+/* as wide as the description, so lines stay readable in wide windows */
 #timeline {
+  max-width: 920px;
   margin-top: 16px;
 }
 
@@ -3048,17 +3050,22 @@ a.check-item:hover {
   max-width: none;
 }
 
-/* author, reviewers and labels sit next to the width-capped description */
+/* author, reviewers and labels sit at the right edge, next to the width-capped description */
 #overview {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
+  justify-content: space-between;
   gap: 0 24px;
 }
 
 #overview > #description {
   flex: 1 1 520px;
   min-width: 0;
+  max-width: 920px;
+}
+
+#overview > #description.compare {
   max-width: none;
 }
 
