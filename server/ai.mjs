@@ -46,9 +46,9 @@ function activityOf(tool, cwd) {
 
 const SIGNED_OUT = /authenticat|log ?in|oauth|credential/i
 
-// only the user's own sign-in: an API key in the environment would bill the API, and the variables of a Claude Code
+// only the user's own sign-in (keychain, or a `claude setup-token` token): an API key in the environment would bill the API, and the variables of a Claude Code
 // session the app was started from (CLAUDECODE, CLAUDE_CODE_*) change how the CLI signs in
-const env = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(ANTHROPIC_|CLAUDE_CODE_|CLAUDECODE$|CLAUDE_AGENT_SDK)/.test(key)))
+const env = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => key === 'CLAUDE_CODE_OAUTH_TOKEN' || !/^(ANTHROPIC_|CLAUDE_CODE_|CLAUDECODE$|CLAUDE_AGENT_SDK)/.test(key)))
 
 /** Runs one question; onUpdate gets { session, text, activity } as they change. */
 export function askClaude({ cwd, prompt, session, onUpdate }) {
