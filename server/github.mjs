@@ -57,12 +57,13 @@ export const splitRepo = repo => {
 /* inbox */
 
 const LIST_FIELDS =
-  'number title url isDraft state updatedAt additions deletions headRefName baseRefName isCrossRepository ' +
+  'number title url isDraft state createdAt updatedAt additions deletions headRefName baseRefName isCrossRepository ' +
   'repository{nameWithOwner} author{login avatarUrl(size:40)} reviewDecision ' +
   'labels(first:10){nodes{name color description}} commits(last:1){nodes{commit{statusCheckRollup{state}}}} ' +
   'reviewThreads(first:100){nodes{isResolved}} ' +
   'reviewRequests(first:20){nodes{requestedReviewer{... on User{login} ... on Team{name}}}} ' +
-  'latestReviews(first:20){nodes{state author{login}}}'
+  'latestReviews(first:20){nodes{state author{login}}} ' +
+  'timelineItems(itemTypes:[REVIEW_REQUESTED_EVENT],last:20){nodes{... on ReviewRequestedEvent{createdAt requestedReviewer{... on User{login} ... on Team{name}}}}}'
 
 // one query per section, in parallel: GitHub times out on all of them in one request, and one bad query only blanks its own section
 export async function searchSections(sections) {
@@ -86,6 +87,7 @@ export async function searchSections(sections) {
 }
 
 function listItem(pr) {
+  const requested = pr.reviewRequests.nodes.map(r => r.requestedReviewer?.login ?? r.requestedReviewer?.name).filter(Boolean)
   return {
     repo: pr.repository.nameWithOwner,
     number: pr.number,
@@ -93,6 +95,7 @@ function listItem(pr) {
     url: pr.url,
     state: pr.state,
     isDraft: pr.isDraft,
+    createdAt: pr.createdAt,
     updatedAt: pr.updatedAt,
     additions: pr.additions,
     deletions: pr.deletions,
@@ -104,7 +107,11 @@ function listItem(pr) {
     labels: pr.labels.nodes,
     ci: pr.commits.nodes[0]?.commit.statusCheckRollup?.state ?? '',
     openThreads: pr.reviewThreads.nodes.filter(t => !t.isResolved).length,
-    requested: pr.reviewRequests.nodes.map(r => r.requestedReviewer?.login ?? r.requestedReviewer?.name).filter(Boolean),
+    requested,
+    // when each still-pending reviewer was last asked (later events win), for sorting by how long a review has waited
+    requestedAt: Object.fromEntries(
+      pr.timelineItems.nodes.map(e => [e.requestedReviewer?.login ?? e.requestedReviewer?.name, e.createdAt]).filter(([who]) => requested.includes(who)),
+    ),
     reviews: pr.latestReviews.nodes.map(r => ({ login: r.author?.login, state: r.state })),
   }
 }

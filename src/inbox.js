@@ -25,6 +25,29 @@ const store = (key, value) => {
 let data = { version: -1 }
 let collapsed = new Set(stored('inbox-collapsed', []))
 let repoFilter = stored('inbox-repo', '')
+let sortBy = stored('inbox-sort', '')
+
+// the viewer's own request when there is one ("waiting on me"), else the longest-waiting pending reviewer
+const waitingSince = item => item.requestedAt?.[data.viewer?.login] ?? Object.values(item.requestedAt ?? {}).sort()[0]
+// [label, value of an item, direction, what the time column shows]; '' keeps each section's search order
+const SORTS = {
+  '': ['Search order'],
+  'waiting-desc': ['Waiting longest for review', waitingSince, 1, 'Review requested'],
+  'waiting-asc': ['Review requested most recently', waitingSince, -1, 'Review requested'],
+  'created-asc': ['Oldest first', i => i.createdAt, 1, 'Opened'],
+  'created-desc': ['Newest first', i => i.createdAt, -1, 'Opened'],
+  'updated-desc': ['Recently updated', i => i.updatedAt, -1, 'Updated'],
+  'updated-asc': ['Least recently updated', i => i.updatedAt, 1, 'Updated'],
+  'size-asc': ['Smallest first', i => i.additions + i.deletions, 1],
+  'size-desc': ['Largest first', i => i.additions + i.deletions, -1],
+}
+if (!SORTS[sortBy]) sortBy = ''
+const sorted = items => {
+  const [, value, dir] = SORTS[sortBy]
+  if (!value) return items
+  // PRs without the value (no pending review request) go last whichever way
+  return items.map((item, i) => [item, value(item), i]).sort(([, a, i], [, b, j]) => (a == null) - (b == null) || (a < b ? -dir : a > b ? dir : i - j)).map(([item]) => item)
+}
 let focusKey = ''
 // items updated before the first visit count as seen, so day one doesn't start with everything unread
 const seenSince = stored('inbox-seen-since', null) ?? (store('inbox-seen-since', Date.now()), Date.now())
@@ -106,8 +129,14 @@ function prRow(item) {
     <span class="pr-icon">${item.state === 'OPEN' && DECISION[item.reviewDecision] ? icon(DECISION[item.reviewDecision]) : ''}</span>
     <span class="pr-icon">${CI[item.ci] ? icon(CI[item.ci]) : ''}</span>
     <span class="stat"><span class="add">+${item.additions}</span> <span class="del">−${item.deletions}</span></span>
-    <span class="pr-time muted" title="${esc(new Date(item.updatedAt).toLocaleString())}">${ago(Date.parse(item.updatedAt))}</span>
+    ${timeCell(item)}
   </a>`
+}
+
+function timeCell(item) {
+  const [, value, , label = 'Updated'] = SORTS[sortBy]
+  const at = label === 'Updated' ? item.updatedAt : value(item)
+  return `<span class="pr-time muted" title="${esc(at ? `${label} ${new Date(at).toLocaleString()}` : 'No review requested')}">${at ? ago(Date.parse(at)) : '–'}</span>`
 }
 
 function activityRow(note) {
@@ -121,7 +150,7 @@ function activityRow(note) {
 }
 
 function sectionsShown() {
-  const sections = (data.sections ?? []).map((s, i) => ({ key: `s:${s.title}`, title: s.title, error: s.error, total: s.count, rows: s.items.filter(matches).map(prRow), index: i }))
+  const sections = (data.sections ?? []).map((s, i) => ({ key: `s:${s.title}`, title: s.title, error: s.error, total: s.count, rows: sorted(s.items.filter(matches)).map(prRow), index: i }))
   const notes = (data.activity ?? []).filter(n => (!repoFilter || n.repo === repoFilter) && matches({ ...n, author: '', headRefName: '', labels: [] }))
   const activity = { key: 'activity', title: 'Activity on your work', error: data.activityError, total: notes.length, rows: notes.map(activityRow) }
   // activity sits right after the first section: new comments matter about as much as review requests
@@ -285,6 +314,15 @@ document.addEventListener('input', event => {
   if (event.target.id === 'filter') render()
 })
 
+$('#sort').innerHTML = Object.entries(SORTS)
+  .map(([key, [label]]) => `<option value="${key}"${key === sortBy ? ' selected' : ''}>${esc(label)}</option>`)
+  .join('')
+$('#sort').addEventListener('change', event => {
+  sortBy = event.target.value
+  store('inbox-sort', sortBy)
+  render()
+})
+
 $('#repo-filter').addEventListener('change', event => {
   repoFilter = event.target.value
   store('inbox-repo', repoFilter)
@@ -307,6 +345,7 @@ document.addEventListener('keydown', event => {
   if (event.key === 'j') moveFocus(1)
   if (event.key === 'k') moveFocus(-1)
   if (event.key === 'r') api('/api/inbox?force=1&v=-1').then(update, () => {})
+  if (event.key === 's') $('#sort').focus()
   if (event.key === 'Enter' && focusKey) visibleRows().find(r => r.dataset.key === focusKey)?.click()
 })
 

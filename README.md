@@ -24,7 +24,8 @@ open "/Applications/Stack Review.app"
 - **Activity on your work**: unread GitHub notifications for mentions, comments, assignments and state changes on PRs you take part in.
 - Paste a PR link (GitHub or Graphite) or `owner/repo#123` into the filter and press Enter to open any PR.
 - The dock badge counts the first section plus unread activity.
-- Keys: `j`/`k`, `Enter`, `/` filter, `r` refresh.
+- Sort every section by how long a review has waited, age, last update or size (`s`); the time column shows the date you sort by.
+- Keys: `j`/`k`, `Enter`, `/` filter, `s` sort, `r` refresh.
 
 **Review**
 - The whole stack on the left: a PR whose base branch is another open PR's head branch sits on top of it, whatever tool made the stack.
