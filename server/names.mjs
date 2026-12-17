@@ -25,8 +25,13 @@ export function cleanName(text) {
   return name.length >= 2 && name.length <= 48 ? name : ''
 }
 
+/** A title as the model gets it: emoji like a leading gitmoji say nothing about the topic. */
+export const plainTitle = title => title.replace(/\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|\uFE0F|\u200D/gu, '').replace(/\s+/g, ' ').trim()
+
 /** The stack's name, or '' when there is none (no Apple Intelligence here, or the model had no answer). */
-export async function stackName(titles) {
+export async function stackName(withEmoji) {
+  const titles = withEmoji.map(plainTitle).filter(Boolean)
+  if (titles.length < 2) return ''
   if (unavailable) return ''
   names ??= (() => {
     try {
