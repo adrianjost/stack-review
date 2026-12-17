@@ -95,7 +95,7 @@ function refresh(r) {
     let data
     let ok = true
     try {
-      data = await r.build(note => publish(r, { ...r.data, preparing: note }, false))
+      data = await r.build(note => publish(r, { ...r.data, preparing: note }, false), r.data)
     } catch (error) {
       const problem = await gh.checkTools()
       data = { ...r.data, preparing: undefined, error: problem?.message ?? String(error.message ?? error), fix: problem?.fix }
@@ -180,14 +180,17 @@ async function prefetch(items) {
 
 /* one stack */
 
-const stack = (repo, number) => resource(`stack:${repo}#${number}`, note => buildStack(repo, number, note), 30_000)
+const stack = (repo, number) => resource(`stack:${repo}#${number}`, (note, shown) => buildStack(repo, number, note, shown), 30_000)
 
 function contextOf(r) {
   const [, repo] = r.key.match(/^stack:(.+)#\d+$/) ?? []
   return r.data?.rows?.length ? { dir: join(CACHE, 'repos', `${repo}.git`), rows: r.data.rows, trunk: r.data.trunk } : undefined
 }
 
-async function buildStack(repo, number, note) {
+async function buildStack(repo, number, note, shown) {
+  // step by step only while the page has nothing to show: refreshes of a shown PR stay quiet
+  const progress = shown?.rows?.length ? () => {} : note
+  progress(`Listing the open PRs of ${repo}…`)
   let list = await openPrs(repo, 20_000)
   if (!list.some(p => p.number === number)) {
     // merged or closed: shown with whatever open PRs still sit on it
@@ -196,13 +199,17 @@ async function buildStack(repo, number, note) {
     list = [...list, prs[0]]
   }
   const layout = layoutStack(list, number)
-  const { viewer, prs, merge } = await gh.stackPrs(repo, layout.rows.filter(r => r.pr).map(r => r.pr.number))
+  const numbers = layout.rows.filter(r => r.pr).map(r => r.pr.number)
+  const loading = done => (numbers.length > 1 ? `Loading the ${numbers.length} PRs of this stack from GitHub: ${done} done…` : 'Loading this PR from GitHub…')
+  progress(loading(0))
+  const { viewer, prs, merge } = await gh.stackPrs(repo, numbers, done => progress(loading(done)))
   const details = new Map(prs.map(pr => [pr.number, pr]))
   const branchOf = pr => (pr.isCrossRepository ? `${pr.headRepositoryOwner?.login ?? 'fork'}:${pr.headRefName}` : pr.headRefName)
   const root = details.get(layout.rows.at(-2).pr.number)
   const trunkRef = `refs/heads/${layout.trunk}`
   if (!isCloned(repo)) note(`Setting up a local copy of ${repo}. This happens once per repository and takes a moment.`)
   const dir = await repoDir(repo)
+  progress('Fetching the commits of this stack…')
   await syncRefs(dir, [
     ...prs.map(pr => ({ ref: `refs/pull/${pr.number}/head`, sha: pr.headRefOid })),
     ...(root ? [{ ref: trunkRef, sha: root.baseRefOid }] : []),

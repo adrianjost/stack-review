@@ -176,13 +176,25 @@ const stackFields = n =>
   'reviewThreads(first:100){nodes{id isResolved isOutdated viewerCanResolve viewerCanUnresolve path line startLine originalLine subjectType diffSide ' +
   `comments(last:50){nodes{${COMMENT_FIELDS}}}}}`
 
-export async function stackPrs(repo, numbers) {
-  const fields = numbers.map(n => `p${n}:pullRequest(number:${Number(n)}){${stackFields(n)}}`).join(' ')
-  const data = await gql(
-    `query($owner:String!,$name:String!){viewer{login} repository(owner:$owner,name:$name){mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerDefaultMergeMethod ${fields}}}`,
-    splitRepo(repo),
+export async function stackPrs(repo, numbers, onProgress) {
+  // GitHub answers one big query PR by PR (21 PRs: 7 s), so a stack loads in up to 6 parallel parts (21 PRs: under 3 s)
+  const size = Math.max(4, Math.ceil(numbers.length / 6))
+  const parts = Array.from({ length: Math.ceil(numbers.length / size) || 1 }, (_, i) => numbers.slice(i * size, (i + 1) * size))
+  let done = 0
+  const results = await Promise.all(
+    parts.map(async part => {
+      const fields = part.map(n => `p${n}:pullRequest(number:${Number(n)}){${stackFields(n)}}`).join(' ')
+      const data = await gql(
+        `query($owner:String!,$name:String!){viewer{login} repository(owner:$owner,name:$name){mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerDefaultMergeMethod ${fields}}}`,
+        splitRepo(repo),
+      )
+      done += part.length
+      onProgress?.(done, numbers.length)
+      return data
+    }),
   )
-  const r = data.repository
+  const data = results[0]
+  const r = Object.assign({}, ...results.map(d => d.repository))
   const methods = [r.mergeCommitAllowed && 'MERGE', r.squashMergeAllowed && 'SQUASH', r.rebaseMergeAllowed && 'REBASE'].filter(Boolean)
   return {
     viewer: data.viewer.login,
