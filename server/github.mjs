@@ -368,7 +368,7 @@ export async function replyToThread(threadId, body) {
   if (!NODE_ID.test(threadId)) return { ok: false, message: 'Unknown review thread.' }
   if (!body.trim()) return { ok: false, message: 'The reply is empty.' }
   const data = await gql(
-    'mutation($id:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$id,body:$body}){comment{id createdAt url body bodyHTML viewerCanDelete viewerDidAuthor author{login avatarUrl(size:40)}}}}',
+    `mutation($id:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$id,body:$body}){comment{${COMMENT_FIELDS}}}}`,
     { id: threadId, body },
   )
   const c = data.addPullRequestReviewThreadReply?.comment
