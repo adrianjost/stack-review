@@ -24,6 +24,7 @@ open "/Applications/Stack Review.app"
 - **Activity on your work**: unread GitHub notifications for mentions, comments, assignments and state changes on PRs you take part in.
 - Paste a PR link (GitHub or Graphite) or `owner/repo#123` into the filter and press Enter to open any PR.
 - The dock badge counts the first section plus unread activity.
+- Each PR shows its reviewers' avatars: a green check approved, red ± requested changes, a grey bubble commented, a faded avatar with an orange dot hasn't reviewed yet (hover for who and what).
 - A stack's PRs show as one block, lowest first, so you review it bottom-up: a full-size header names the stack by the topic its titles share (`Login: …`, past each title's emoji; with no shared topic, Apple's on-device model names it from the titles, on Macs with Apple Intelligence), with its authors and repo, and the PRs below are compact, indented lines; its chevron collapses it (a collapsed stack says how many of its PRs were updated). The block sorts by its longest wait (or newest request, total size, …).
 - Reorder sections with ↑/↓ in **Edit sections**.
 - Each section sorts on its own (`s` in the section you are in): by how long a review has waited, age, last update, size or merge date. Review requests start with the longest wait, merged PRs with the latest merge; the time column shows the date you sort by.
@@ -39,7 +40,7 @@ open "/Applications/Stack Review.app"
 - Checks with their status and links to the logs; **Re-run failed** for GitHub Actions.
 - **Merge**: merge, squash or rebase (whatever the repo allows), merge queues, auto-merge (including the PRs below it in a GitHub stack), update the branch, close and reopen.
 - "Viewed" marks sync with GitHub's.
-- ⌘-click a name in the diff to see where it is declared, at the PR's own commit: the app follows the file's imports (relative paths and package.json `imports`) and re-exports. **Open in VS Code** opens the same spot in your own clone, found by its GitHub remote in your usual code folders.
+- ⌘-click a name in the diff to see where it is declared (holding ⌘ underlines the name under the mouse; a tip says so until you first use it), at the PR's own commit: the app follows the file's imports (relative paths and package.json `imports`) and re-exports. **Open in VS Code** opens the same spot in your own clone, found by its GitHub remote in your usual code folders.
 
 **Windows**: ⌘-click a link to open it in a new window; ⌘⇧I goes to the inbox; links to GitHub and CI logs open in your browser.
 

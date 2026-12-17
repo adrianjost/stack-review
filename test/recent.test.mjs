@@ -39,3 +39,11 @@ test('a review asked for again after yours, a merge, and the time limit', () => 
   assert.equal(applyRecent(inbox([item(1)]), old, now).sections[0].items.length, 1)
   assert.equal(old.size, 0)
 })
+
+test('a comment after your approval keeps you approved', () => {
+  const approved = { ...item(1), reviews: [{ login: 'me', state: 'APPROVED' }] }
+  const recent = new Map([['o/r#1', { reviewed: now - 1000, review: 'COMMENT' }]])
+  assert.deepEqual(applyRecent(inbox([approved]), recent, now).sections[1].items[0].reviews, [{ login: 'me', state: 'APPROVED' }])
+  recent.set('o/r#1', { reviewed: now - 1000, review: 'REQUEST_CHANGES' })
+  assert.deepEqual(applyRecent(inbox([approved]), recent, now).sections[1].items[0].reviews, [{ login: 'me', state: 'CHANGES_REQUESTED' }])
+})

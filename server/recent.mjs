@@ -24,7 +24,10 @@ export function applyRecent(data, recent, now = Date.now()) {
     const did = recent.get(`${item.repo}#${item.number}`)
     if (!reviewed(did, item)) return item
     const { [viewer]: _, ...requestedAt } = item.requestedAt ?? {}
-    const state = REVIEW_STATES[did.review] ?? 'COMMENTED'
+    const before = item.reviews.find(r => r.login === viewer)?.state
+    // a comment after your approval or change request leaves that decision standing, as GitHub's latest opinionated review does
+    const sent = REVIEW_STATES[did.review] ?? 'COMMENTED'
+    const state = sent === 'COMMENTED' && ['APPROVED', 'CHANGES_REQUESTED'].includes(before) ? before : sent
     return {
       ...item,
       requested: item.requested.filter(login => login !== viewer),

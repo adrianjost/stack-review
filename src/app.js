@@ -751,20 +751,25 @@ function peekCard() {
     ${body}</div>`
 }
 
-/** The identifier under a screen point, or ''. */
-function nameAt(x, y) {
+/** The range of the identifier under a screen point, or null. */
+function nameRangeAt(x, y) {
   const range = document.caretRangeFromPoint?.(x, y)
   const node = range?.startContainer
-  if (node?.nodeType !== Node.TEXT_NODE) return ''
+  if (node?.nodeType !== Node.TEXT_NODE) return null
   const text = node.textContent
   const isName = c => /[\w$]/.test(c ?? '')
   let a = range.startOffset
   let b = a
   while (isName(text[a - 1])) a--
   while (isName(text[b])) b++
-  const name = text.slice(a, b)
-  return /^[A-Za-z_$][\w$]*$/.test(name) ? name : ''
+  if (!/^[A-Za-z_$][\w$]*$/.test(text.slice(a, b))) return null
+  range.setStart(node, a)
+  range.setEnd(node, b)
+  return range
 }
+
+/** The identifier under a screen point, or ''. */
+const nameAt = (x, y) => nameRangeAt(x, y)?.toString() ?? ''
 
 function setPeek(next) {
   const before = peek?.at.path
@@ -779,6 +784,7 @@ async function lookUp(at, from, name) {
   const result = await api(`/definition?${new URLSearchParams({ branch: selected, path: from, name })}`).catch(() => ({ error: 'The review server did not answer.' }))
   if (peek !== asked) return
   setPeek(result.error ? { at, name, error: result.error } : { at, name, result })
+  if (!defTip.hidden) tipDone()
 }
 
 document.addEventListener(
@@ -808,9 +814,32 @@ document.addEventListener('click', async event => {
   if (!result?.ok) showError(button, result)
 })
 
-// holding ⌘ marks code as clickable
-for (const type of ['keydown', 'keyup']) addEventListener(type, event => document.body.classList.toggle('cmd-held', event.metaKey))
-addEventListener('blur', () => document.body.classList.remove('cmd-held'))
+// holding ⌘ marks code as clickable and underlines the name under the mouse, as editors do
+let pointer = null
+function markName(held) {
+  document.body.classList.toggle('cmd-held', held)
+  if (!globalThis.Highlight || !CSS.highlights) return
+  const cell = held && pointer && document.elementFromPoint(...pointer)?.closest('#diff td.code, .peek td.peek-code')
+  const range = cell && nameRangeAt(...pointer)
+  if (range && cell.contains(range.startContainer)) CSS.highlights.set('definition-name', new Highlight(range))
+  else CSS.highlights.delete('definition-name')
+}
+for (const type of ['keydown', 'keyup']) addEventListener(type, event => markName(event.metaKey))
+addEventListener('mousemove', event => {
+  pointer = [event.clientX, event.clientY]
+  if (event.metaKey || document.body.classList.contains('cmd-held')) markName(event.metaKey)
+})
+addEventListener('blur', () => markName(false))
+
+// until you have used it once, a tip above the diff says how to see a definition
+const defTip = $('#def-tip')
+const tipDone = () => {
+  store('definition-tip-done', true)
+  defTip.hidden = true
+}
+defTip.hidden = stored('definition-tip-done', false)
+defTip.querySelector('kbd').textContent = MOD.replace('+', '')
+defTip.querySelector('button').addEventListener('click', tipDone)
 
 function strandedThreads(path, isRendered, openOnly = false) {
   const stranded = threadList().filter(t => !t.file && t.path === path && !isRendered(t) && !(openOnly && t.resolved))

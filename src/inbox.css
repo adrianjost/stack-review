@@ -134,7 +134,7 @@ body.inbox-page {
 
 .pr-row {
   display: grid;
-  grid-template-columns: 8px 24px minmax(0, 1fr) auto 44px 44px 18px 18px 84px 36px;
+  grid-template-columns: 8px 24px minmax(0, 1fr) auto 92px 44px 44px 18px 18px 84px 36px;
   align-items: center;
   gap: 10px;
   padding: 8px 12px;
@@ -416,7 +416,7 @@ body.inbox-page {
 /* a stack's PRs: one compact line each, indented under the header, on a line that ties them together */
 .pr-row.in-stack {
   position: relative;
-  grid-template-columns: 8px minmax(0, 1fr) auto 44px 44px 18px 18px 84px 36px;
+  grid-template-columns: 8px minmax(0, 1fr) auto 92px 44px 44px 18px 18px 84px 36px;
   padding: 5px 12px 5px 62px;
 }
 
@@ -475,4 +475,88 @@ kbd.keys {
 
 .open-pr kbd {
   margin-left: auto;
+}
+
+/* reviewers: avatars marked green (approved), red (changes requested), grey (commented) or faded with an orange dot (still to review) */
+.pr-reviewers {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 3px;
+}
+
+.rv {
+  position: relative;
+  display: flex;
+}
+
+.rv .avatar {
+  width: 20px;
+  height: 20px;
+}
+
+.rv-wait .avatar {
+  opacity: 0.55;
+}
+
+.rv-mark {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 11px;
+  height: 11px;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--row-bg, var(--bg));
+}
+
+.rv-mark:empty {
+  width: 8px;
+  height: 8px;
+  right: -1px;
+  bottom: -1px;
+}
+
+.rv-ok .rv-mark {
+  background: var(--add);
+}
+
+.rv-bad .rv-mark {
+  background: var(--del);
+}
+
+.rv-said .rv-mark {
+  background: var(--muted);
+}
+
+.rv-said .rv-mark:empty {
+  display: none;
+}
+
+.rv-wait .rv-mark {
+  background: var(--warn);
+}
+
+.rv-more {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.pr-row:hover,
+.pr-row.focused {
+  --row-bg: var(--selected);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

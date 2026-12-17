@@ -2547,7 +2547,9 @@ body.conversations-view #diff,
 body.conversations-view #commit-view,
 body.commit-view #description,
 body.commit-view #overall-review,
-body.commit-view #diff {
+body.commit-view #diff,
+body.conversations-view #def-tip,
+body.commit-view #def-tip {
   display: none;
 }
 
@@ -3640,6 +3642,36 @@ section[data-type='mermaid'] .js-render-enrichment-loader {
 body.cmd-held #diff td.code,
 body.cmd-held .peek td.peek-code {
   cursor: pointer;
+}
+
+::highlight(definition-name) {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.def-tip {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 12px 0;
+  padding: 10px 14px;
+  font-size: 13px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.def-tip[hidden] {
+  display: none;
+}
+
+.def-tip kbd {
+  margin: 0 2px;
+}
+
+.def-tip .btn {
+  flex: none;
+  margin-left: auto;
 }
 
 .comment.peek {

@@ -67,9 +67,9 @@ const LIST_FIELDS =
   'repository{nameWithOwner} author{login avatarUrl(size:40)} reviewDecision ' +
   'labels(first:10){nodes{name color description}} commits(last:1){nodes{commit{statusCheckRollup{state}}}} ' +
   'reviewThreads(first:100){nodes{isResolved}} ' +
-  'reviewRequests(first:20){nodes{requestedReviewer{... on User{login} ... on Team{name}}}} ' +
-  'latestReviews(first:20){nodes{state author{login}}} ' +
-  'timelineItems(itemTypes:[REVIEW_REQUESTED_EVENT],last:20){nodes{... on ReviewRequestedEvent{createdAt requestedReviewer{... on User{login} ... on Team{name}}}}}'
+  'reviewRequests(first:20){nodes{requestedReviewer{... on User{login avatarUrl(size:40)} ... on Bot{login avatarUrl(size:40)} ... on Mannequin{login avatarUrl(size:40)} ... on Team{name avatarUrl(size:40)}}}} ' +
+  'latestReviews(first:20){nodes{state author{__typename login avatarUrl(size:40)}}} latestOpinionatedReviews(first:20){nodes{state author{__typename login avatarUrl(size:40)}}} ' +
+  'timelineItems(itemTypes:[REVIEW_REQUESTED_EVENT],last:20){nodes{... on ReviewRequestedEvent{createdAt requestedReviewer{... on User{login} ... on Bot{login} ... on Team{name}}}}}'
 
 // one query per section, in parallel: GitHub times out on all of them in one request, and one bad query only blanks its own section
 export async function searchSections(sections) {
@@ -94,6 +94,7 @@ export async function searchSections(sections) {
 
 function listItem(pr) {
   const requested = pr.reviewRequests.nodes.map(r => r.requestedReviewer?.login ?? r.requestedReviewer?.name).filter(Boolean)
+  const asked = new Set([...requested, ...pr.timelineItems.nodes.map(e => e.requestedReviewer?.login)])
   return {
     repo: pr.repository.nameWithOwner,
     number: pr.number,
@@ -119,7 +120,17 @@ function listItem(pr) {
     requestedAt: Object.fromEntries(
       pr.timelineItems.nodes.map(e => [e.requestedReviewer?.login ?? e.requestedReviewer?.name, e.createdAt]).filter(([who]) => requested.includes(who)),
     ),
-    reviews: pr.latestReviews.nodes.map(r => ({ login: r.author?.login, state: r.state })),
+    // each reviewer's latest approval or change request, else their latest review: an approval stays when they comment afterwards
+    reviews: [...pr.latestOpinionatedReviews.nodes, ...pr.latestReviews.nodes]
+      // bots' reviews (Graphite's stack comment, linters) only count when the bot was asked to review, now or before it reviewed
+      .filter(r => r.author?.login && (r.author.__typename !== 'Bot' || asked.has(r.author.login)))
+      .map(r => ({ login: r.author.login, state: r.state }))
+      .filter((r, i, all) => all.findIndex(o => o.login === r.login) === i),
+    avatars: Object.fromEntries(
+      [...pr.reviewRequests.nodes.map(r => r.requestedReviewer), ...pr.latestOpinionatedReviews.nodes.map(r => r.author), ...pr.latestReviews.nodes.map(r => r.author)]
+        .filter(who => who?.avatarUrl)
+        .map(who => [who.login ?? who.name, who.avatarUrl]),
+    ),
   }
 }
 
@@ -180,7 +191,7 @@ const stackFields = n =>
   `... on StatusContext{context state targetUrl description isRequired(pullRequestNumber:${Number(n)})}}}}}}} ` +
   'author{login avatarUrl(size:40)} body bodyHTML reviewDecision additions deletions labels(first:20){nodes{name color description}} ' +
   'reviewRequests(first:20){nodes{requestedReviewer{... on User{login avatarUrl(size:40)} ... on Bot{login avatarUrl(size:40)} ... on Mannequin{login avatarUrl(size:40)} ... on Team{name combinedSlug avatarUrl(size:40)}}}} ' +
-  'latestReviews(first:20){nodes{state author{login avatarUrl(size:40)}}} latestOpinionatedReviews(first:20){nodes{state author{login avatarUrl(size:40)}}} ' +
+  'latestReviews(first:20){nodes{state author{__typename login avatarUrl(size:40)}}} latestOpinionatedReviews(first:20){nodes{state author{__typename login avatarUrl(size:40)}}} ' +
   'reviewThreads(first:100){nodes{id isResolved isOutdated viewerCanResolve viewerCanUnresolve path line startLine originalLine subjectType diffSide ' +
   `comments(last:50){nodes{${COMMENT_FIELDS}}}}}`
 

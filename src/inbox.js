@@ -1,6 +1,7 @@
 import './find.js'
 import { blockValue, stackBlocks } from './blocks.js'
 import { sharedPrefix, withoutPrefix } from './titles.js'
+import { reviewerList } from './reviewers.js'
 
 const token = new URLSearchParams(location.search).get('t') ?? ''
 const $ = selector => document.querySelector(selector)
@@ -114,6 +115,33 @@ const DECISION = {
   CHANGES_REQUESTED: ['bad', '±', 'Changes requested'],
   REVIEW_REQUIRED: ['wait', '○', 'Review required'],
 }
+const BUBBLE = '<svg viewBox="0 0 16 16" width="7" height="7" fill="currentColor" aria-hidden="true"><path d="M1 2.75C1 1.78 1.78 1 2.75 1h10.5c.97 0 1.75.78 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.57 2.57A1.46 1.46 0 0 1 4 13.54V12H2.75A1.75 1.75 0 0 1 1 10.25Z"/></svg>'
+// a reviewer's mark on their avatar: class, glyph, words
+const REVIEW_MARKS = {
+  APPROVED: ['ok', '✓', 'approved'],
+  CHANGES_REQUESTED: ['bad', '±', 'requested changes'],
+  COMMENTED: ['said', BUBBLE, 'commented'],
+  DISMISSED: ['said', '', 'review dismissed'],
+  REQUESTED: ['wait', '', 'review requested, not reviewed yet'],
+}
+
+/** Avatars of the PR's reviewers, each marked with where their review stands. */
+function reviewersCell(item) {
+  const list = reviewerList(item)
+  const words = r =>
+    `${r.name}: ${r.earlier ? `review requested again (${REVIEW_MARKS[r.earlier]?.[2] ?? r.earlier.toLowerCase()} before)` : (REVIEW_MARKS[r.state]?.[2] ?? r.state.toLowerCase())}`
+  // four fit the column; past that, three and a count
+  const shown = list.length > 4 ? list.slice(0, 3) : list
+  const rest = list.slice(shown.length)
+  return `<span class="pr-reviewers">${shown
+    .map(r => {
+      const [kind, glyph] = REVIEW_MARKS[r.state] ?? ['said', '']
+      const url = item.avatars?.[r.name] ?? (r.name === data.viewer?.login ? data.viewer.avatarUrl : '')
+      return `<span class="rv rv-${kind}" title="${esc(words(r))}">${avatar(url)}<span class="rv-mark">${glyph}</span></span>`
+    })
+    .join('')}${rest.length ? `<span class="rv-more" title="${esc(rest.map(words).join('\n'))}">+${rest.length}</span>` : ''}<span class="sr-only">${esc(list.map(words).join(', '))}</span></span>`
+}
+
 const REASONS = {
   author: 'Your PR',
   comment: 'Comment',
@@ -209,6 +237,7 @@ function prRow(item, prefix, showAuthor) {
     <span class="pr-main"><span class="pr-title" title="${esc(item.title)}">${esc(withoutPrefix(item.title, prefix ?? ''))}</span>
       <span class="pr-meta muted">${meta}${reReview ? ' · <span class="re-review">re-review</span>' : ''}</span></span>
     <span class="pr-tags">${state}${labels}${more}</span>
+    ${reviewersCell(item)}
     <span class="pr-stack" title="${item.stack ? `Layer ${item.stack.layer} of a stack of ${item.stack.size} PRs` : ''}">${item.stack ? `<span class="stack-icon">≡</span>${item.stack.layer}/${item.stack.size}` : ''}</span>
     <span class="pr-threads" title="Unresolved review threads">${item.openThreads ? `💬 ${item.openThreads}` : ''}</span>
     <span class="pr-icon">${item.state === 'OPEN' && DECISION[item.reviewDecision] ? icon(DECISION[item.reviewDecision]) : ''}</span>
