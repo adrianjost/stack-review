@@ -275,7 +275,7 @@ body.resizing {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
+  height: 44px;
   padding: 0 8px 0 4px;
   border-radius: 6px;
   cursor: pointer;
@@ -306,15 +306,45 @@ body.resizing {
 }
 
 .row .num {
-  font: 12px var(--mono);
+  font: 11px var(--mono);
   color: var(--muted);
 }
 
-.row .title {
+.row-text {
   flex: 1;
+  min-width: 0;
+  align-self: flex-start;
+  display: grid;
+  padding-top: 4px;
+  line-height: 20px;
+}
+
+.row .title {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.row .meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--muted);
+}
+
+.row .meta .stat {
+  margin-left: auto;
+}
+
+.stack-prefix {
+  padding: 0 8px 4px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .row .title.branch {
@@ -907,6 +937,11 @@ textarea {
     grid-template-columns: 1fr;
   }
 
+  #next-up {
+    left: 50%;
+    max-width: calc(100vw - 48px);
+  }
+
   #sidebar-resize {
     display: none;
   }
@@ -1233,6 +1268,7 @@ main {
 }
 
 .row.selected .num,
+.row.selected .meta,
 .row.selected .title.branch,
 .row.selected .stat .add,
 .row.selected .stat .del,
@@ -2880,7 +2916,7 @@ a.check-item:hover {
   gap: 10px;
 }
 
-.person {
+.who {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2888,12 +2924,12 @@ a.check-item:hover {
   font-weight: 600;
 }
 
-.person .avatar {
+.who .avatar {
   width: 20px;
   height: 20px;
 }
 
-.person .name {
+.who .name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -3043,4 +3079,35 @@ section[data-type='mermaid'] .js-render-enrichment-loader {
   color: var(--warn);
   background: none;
   font-size: 13px;
+}
+
+/* after submitting a review: a way on to the next PR, wherever the page is scrolled */
+#next-up {
+  position: fixed;
+  bottom: 20px;
+  /* centered over the review, not over the whole window with the sidebar */
+  left: calc(50% + var(--sidebar-width, 300px) / 2);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(720px, calc(100vw - var(--sidebar-width, 300px) - 48px));
+  padding: 8px 8px 8px 16px;
+  font-size: 13px;
+  white-space: nowrap;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  transform: translateX(-50%);
+}
+
+#next-up[hidden] {
+  display: none;
+}
+
+#next-up .btn.primary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

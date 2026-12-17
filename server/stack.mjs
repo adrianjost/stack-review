@@ -79,7 +79,9 @@ export function layoutStack(prs, number) {
 const DOT = { draft: '#8b949e', open: '#2da44e', merged: '#8250df', closed: '#cf222e' }
 const LINE = '#8b949e'
 const COL = 14
-const ROW = 26
+// rows have two lines: the title, then number, marks and size; the dot sits on the title line
+const ROW = 44
+const DOT_Y = 14
 const R = 4.5
 const GAP = 2
 const HALO_R = 6.25
@@ -92,7 +94,7 @@ export const prColor = pr => (pr.state === 'MERGED' ? DOT.merged : pr.state === 
 /** The graph cell of one row, the same drawing as the graphite-stack band. `ring` marks the PR that was opened. */
 export function laneSvg(lane, columns, color, ring = false) {
   const x = c => COL / 2 + c * COL
-  const cy = ROW / 2
+  const cy = DOT_Y
   const clear = ring ? HALO_R + HALO_STROKE / 2 + 1.5 : R + GAP
   const solid = `stroke="${LINE}" stroke-width="${STROKE}" fill="none" stroke-linecap="round"`
   const vertical = (vx, y1, y2) => `<line x1="${vx}" y1="${y1}" x2="${vx}" y2="${y2}" ${solid}/>`

@@ -1,6 +1,7 @@
 import hljs from 'highlight.js/lib/common'
 import { diffLines, diffWordsWithSpace } from 'diff'
 import DOMPurify from 'dompurify'
+import { sharedPrefix } from './titles.js'
 
 const query = new URLSearchParams(location.search)
 const token = query.get('t') ?? ''
@@ -149,6 +150,7 @@ function hash(text) {
 
 function select(branch) {
   if (!branch || branch === selected) return
+  $('#next-up').hidden = true
   selected = branch
   history.replaceState(null, '', `${location.search}#branch=${encodeURIComponent(branch)}`)
   shownHeavy = new Set()
@@ -850,6 +852,8 @@ function laneTip(row) {
   ].filter(Boolean).join('\n')
 }
 
+let titlePrefix = ''
+
 // how the stack was made: GitHub's own stacks, gt submit, or plain PRs that target each other's branches
 function stackKind() {
   const prs = state.rows.filter(r => r.pr).map(r => r.pr)
@@ -858,6 +862,8 @@ function stackKind() {
   if (prs.length > 1) return ['branches', 'Branch stack', 'Found from base branches: each PR targets the branch of the PR below it']
   return null
 }
+
+const waitsForYou = pr => pr?.state === 'OPEN' && !pr.viewerDidAuthor && !!pr.reviewers?.some(r => r.name === state.viewer && r.state === 'REQUESTED')
 
 // what a PR wants from you: your requested review, your verdict, and what others wrote since you last did
 function yourStatus(pr) {
@@ -870,7 +876,7 @@ function yourStatus(pr) {
   const since = last ?? (pr.viewerDidAuthor ? '' : null)
   const fresh = since === null ? 0 : comments.filter(c => c.author !== me && c.createdAt > since).length
   return [
-    pr.state === 'OPEN' && mine === 'REQUESTED' ? '<span class="you review" title="Waiting for your review">Review</span>' : '',
+    waitsForYou(pr) ? '<span class="you review" title="Waiting for your review">Review</span>' : '',
     mine === 'APPROVED' ? '<span class="you ok" title="You approved this PR">✓</span>' : '',
     mine === 'CHANGES_REQUESTED' ? '<span class="you no" title="You requested changes">✕</span>' : '',
     fresh ? `<span class="you new" title="${fresh} comment${fresh === 1 ? '' : 's'} or review${fresh === 1 ? '' : 's'} by others since you last wrote here">${fresh} new</span>` : '',
@@ -880,25 +886,34 @@ function yourStatus(pr) {
 function renderStack() {
   const kind = stackKind()
   $('#stack-source').innerHTML = `${state.repo ? `· ${esc(state.repo)}` : ''}${kind ? ` <span class="stack-kind ${kind[0]}" title="${esc(kind[2])}">${kind[1]}</span>` : ''}`
-  $('#stack').innerHTML = state.rows
-    .map(row => {
-      const pr = row.pr
-      const stat = row.diff
-        ? `<span class="stat" title="Lines added and removed against the parent branch"><span class="add">+${row.diff.added}</span> <span class="del">−${row.diff.removed}</span></span>`
-        : ''
-      const title = pr
-        ? `<span class="num">#${pr.number}</span><span class="title">${esc(pr.title)}</span>`
-        : row.title
-          ? `<span class="title">${esc(row.title)}</span>`
-          : `<span class="title ${row.isTrunk ? '' : 'branch'}">${esc(row.branch)}</span>`
-      const classes = ['row', row.isTrunk ? 'trunk' : '', row.branch === selected ? 'selected' : ''].join(' ')
-      return `<div class="${classes}" data-branch="${esc(row.branch)}" title="${esc(row.branch)}">${row.lane.replace('>', `><title>${esc(laneTip(row))}</title>`)}${title}${
-        row.needsRestack ? `<span class="restack" title="Needs a restack: not based on its parent's latest commit">↻</span>` : ''
-      }${row.dirty ? '<span class="restack" title="Uncommitted changes in the working tree">●</span>' : ''}${
-        row.push ? `<span class="restack" title="${PUSH_TIP[row.push]}">${row.push === 'ahead' ? '↑' : '⇅'}</span>` : ''
-      }${yourStatus(pr)}${stat}</div>`
-    })
-    .join('')
+  // a topic every title starts with shows once above the list, so the rows show what tells PRs apart
+  const prefix = (titlePrefix = sharedPrefix(state.rows.filter(r => r.pr).map(r => r.pr.title)))
+  const head = prefix ? `<div class="stack-prefix" title="Every PR title in this stack starts with this">${esc(prefix.trim())}</div>` : ''
+  $('#stack').innerHTML =
+    head +
+    state.rows
+      .map(row => {
+        const pr = row.pr
+        const stat = row.diff
+          ? `<span class="stat" title="Lines added and removed against the parent branch"><span class="add">+${row.diff.added}</span> <span class="del">−${row.diff.removed}</span></span>`
+          : ''
+        const name = pr
+          ? `<span class="title">${esc(pr.title.slice(prefix.length))}</span>`
+          : row.title
+            ? `<span class="title">${esc(row.title)}</span>`
+            : `<span class="title ${row.isTrunk ? '' : 'branch'}">${esc(row.branch)}</span>`
+        const meta = [
+          pr ? `<span class="num">#${pr.number}</span>` : '',
+          row.needsRestack ? `<span class="restack" title="Needs a restack: not based on its parent's latest commit">↻</span>` : '',
+          row.dirty ? '<span class="restack" title="Uncommitted changes in the working tree">●</span>' : '',
+          row.push ? `<span class="restack" title="${PUSH_TIP[row.push]}">${row.push === 'ahead' ? '↑' : '⇅'}</span>` : '',
+          yourStatus(pr),
+          stat,
+        ].join('')
+        const classes = ['row', row.isTrunk ? 'trunk' : '', row.branch === selected ? 'selected' : ''].join(' ')
+        return `<div class="${classes}" data-branch="${esc(row.branch)}" title="${esc(pr ? `${pr.title}\n${row.branch}` : row.branch)}">${row.lane.replace('>', `><title>${esc(laneTip(row))}</title>`)}<div class="row-text">${name}${meta ? `<div class="meta">${meta}</div>` : ''}</div></div>`
+      })
+      .join('')
 }
 
 function renderSidebar() {
@@ -1351,7 +1366,7 @@ function prDetails(pr) {
         pr.state === 'OPEN' && kind !== 'requested'
           ? `<button class="rerequest" data-act="rerequest" data-number="${pr.number}" data-name="${esc(r.name)}" title="Re-request review from ${esc(r.name)}" aria-label="Re-request review from ${esc(r.name)}">↻</button>`
           : ''
-      return `<div class="person reviewer ${kind}">${avatar({ avatarUrl: r.avatar })}<span class="name">${esc(r.name)}</span>${again}<i title="${esc(label)}" aria-label="${esc(label)}">${mark}</i></div>`
+      return `<div class="who reviewer ${kind}">${avatar({ avatarUrl: r.avatar })}<span class="name">${esc(r.name)}</span>${again}<i title="${esc(label)}" aria-label="${esc(label)}">${mark}</i></div>`
     })
     .join('')
   const labels = (pr.labels ?? [])
@@ -1362,7 +1377,7 @@ function prDetails(pr) {
     .join('')
   const edit = (act, title) =>
     pr.state === 'OPEN' ? `<button class="btn icon invisible" data-act="${act}" data-number="${pr.number}" title="${title}" aria-label="${title}">${ICONS.gear}</button>` : ''
-  return `<div class="detail"><h3>Author</h3><div class="people"><div class="person">${avatar({ avatarUrl: pr.authorAvatar })}<span class="name">${esc(pr.author ?? 'ghost')}</span></div></div></div>
+  return `<div class="detail"><h3>Author</h3><div class="people"><div class="who">${avatar({ avatarUrl: pr.authorAvatar })}<span class="name">${esc(pr.author ?? 'ghost')}</span></div></div></div>
     <div class="detail"><h3>Reviewers${edit('reviewers', 'Request or remove reviewers')}</h3><div class="people">${reviewers || '<span class="muted">None yet</span>'}</div></div>
     <div class="detail"><h3>Labels${edit('labels', 'Add or remove labels')}</h3><div class="list">${labels || '<span class="muted">None yet</span>'}</div></div>`
 }
@@ -1973,7 +1988,22 @@ async function sendReview() {
   clearComments()
   $('#submit').hidden = true
   const moved = result.data?.moved
-  showTip(document.querySelector('[data-act="review"]'), moved ? `Review submitted ✓ (${moved} comment${moved === 1 ? '' : 's'} outside the PR's diff went into the review text)` : 'Review submitted ✓')
+  showNextUp(moved ? `Review submitted ✓ (${moved} comment${moved === 1 ? '' : 's'} outside the PR's diff went into the review text)` : 'Review submitted ✓', nextUp())
+}
+
+// after a review: the next PR up the stack that still waits for you (wrapping to the bottom), else the one right above
+function nextUp() {
+  const order = stackRows()
+  const at = order.findIndex(r => r.branch === selected)
+  return [...order.slice(0, at).reverse(), ...order.slice(at + 1).reverse()].find(r => waitsForYou(r.pr)) ?? order[at - 1]
+}
+
+function showNextUp(message, row) {
+  const label = row && `${waitsForYou(row.pr) ? 'Next for you' : 'Next in stack'}: ${row.pr ? `#${row.pr.number} ${row.pr.title.slice(titlePrefix.length)}` : row.branch}`
+  $('#next-up').innerHTML = `<span>${esc(message)}</span>${
+    row ? `<button class="btn primary" data-branch="${esc(row.branch)}" title="${esc(label)}">${esc(label)}</button>` : '<span class="muted">Nothing else in this stack waits for your review.</span>'
+  }<button class="btn icon invisible" data-act="close-next-up" title="Close" aria-label="Close">✕</button>`
+  $('#next-up').hidden = false
 }
 
 function navigate(step) {
@@ -2442,6 +2472,7 @@ document.addEventListener('click', event => {
     store('compareMessage', prefs.compareMessage)
     renderDescription()
   }
+  if (d.act === 'close-next-up') $('#next-up').hidden = true
   if (d.act === 'toggle-description') {
     descriptionOpen = !descriptionOpen
     renderDescription()
