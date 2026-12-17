@@ -916,6 +916,45 @@ textarea {
   outline: none;
 }
 
+/* a comment box shows its code highlighted: a layer under the see-through text draws it */
+.hl-edit {
+  position: relative;
+}
+
+.hl-layer {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: hidden;
+  font: 13px/1.5 sans-serif;
+  font-family: inherit;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+}
+
+.hl-layer,
+.composer .hl-edit textarea {
+  tab-size: 4;
+}
+
+.composer .hl-edit textarea {
+  position: relative;
+  color: transparent;
+  caret-color: var(--text);
+  background: transparent;
+}
+
+.composer .hl-edit textarea::placeholder {
+  color: var(--muted);
+}
+
+.composer .hl-edit textarea::selection {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
 .composer {
   max-width: 800px;
   border: 1px solid var(--accent);

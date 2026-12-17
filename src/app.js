@@ -1,6 +1,7 @@
 import hljs from 'highlight.js/lib/common'
 import { diffLines, diffWordsWithSpace } from 'diff'
 import DOMPurify from 'dompurify'
+import { codeRuns, inCode, indentUnit, shiftLines } from './code-edit.js'
 import { sharedPrefix } from './titles.js'
 import './find.js'
 
@@ -437,10 +438,62 @@ function pendingMsg(comment, index, extra = '') {
     <div class="comment-body">${bodyWithSuggestions(comment)}</div></div>`
 }
 
+// a .vue, .svelte or .html file mixes markup, styles and scripts: lines of it get the language of the <style>,
+// <script> or <template> they're in, found upward in the diff's lines; failing that, the language they read as
+function snippetLanguage(path, texts, line) {
+  const language = LANGUAGES[path?.split('.').pop()?.toLowerCase() ?? '']
+  if (language !== 'xml') return language
+  const file = files.find(f => f.path === path)
+  const known = new Map((file?.hunks ?? []).flatMap(h => numberLines(h).flatMap(l => (l.new === undefined ? [] : [[l.new, l.text]]))))
+  expansions.get(path)?.text?.split('\n').forEach((text, i) => known.set(i + 1, text))
+  for (let n = (line ?? 1) - 1; n > 0; n--) {
+    const tag = known.get(n)?.match(/^<(\/?)(style|script|template)\b([^>]*)/)
+    if (!tag) continue
+    if (tag[1]) break
+    const lang = tag[3].match(/lang=["']?(\w+)/)?.[1] ?? ''
+    if (tag[2] === 'style') return { sass: 'scss', scss: 'scss', less: 'less' }[lang] ?? 'css'
+    if (tag[2] === 'script') return /^ts/.test(lang) ? 'typescript' : 'javascript'
+    return language
+  }
+  return hljs.highlightAuto(texts.join('\n'), ['xml', 'scss', 'typescript']).language ?? language
+}
+
+// the comment as written, its code highlighted: ```suggestion in the file's language, other blocks in the one they name
+function writtenHtml(text, at) {
+  const runs = codeRuns(text).flatMap(r =>
+    r.info === null ? r.lines.map(esc) : highlight(r.lines, r.info === 'suggestion' ? snippetLanguage(at?.path, r.lines, at?.start ?? at?.line) : (LANGUAGES[r.info] ?? r.info)),
+  )
+  return `${runs.join('\n')}\n`
+}
+
+const paintWritten = area => {
+  const layer = area.previousElementSibling
+  if (layer?.classList.contains('hl-layer')) layer.innerHTML = writtenHtml(area.value, composerFor(area))
+}
+
+// Tab and ⇧Tab indent the lines of a code block in a comment box, in the file's indent; elsewhere Tab moves on as usual
+function indentCode(event) {
+  const area = event.target
+  if (event.metaKey || event.ctrlKey || event.altKey || !area.matches?.('.hl-edit textarea') || !inCode(area.value, area.selectionStart)) return false
+  event.preventDefault()
+  const file = files.find(f => f.path === composerFor(area)?.path)
+  const unit = indentUnit([...(file?.hunks ?? []).flatMap(h => h.lines.map(l => l.text)), ...area.value.split('\n')])
+  const { selectionStart: from, selectionEnd: to, value } = area
+  // insertText keeps ⌘Z working and fires input, which saves the draft and paints the code
+  if (from === to && !event.shiftKey) return document.execCommand('insertText', false, unit)
+  const { start, end, text } = shiftLines(value, from, to, unit, event.shiftKey)
+  area.setSelectionRange(start, end)
+  document.execCommand('insertText', false, text)
+  const caret = Math.max(start, from - (end - start - text.length))
+  if (from === to) area.setSelectionRange(caret, caret)
+  else area.setSelectionRange(start, start + text.length)
+  return true
+}
+
 function composerBox(composer) {
   const reply = !!composer.replyTo
   return `<div class="composer" data-box="${esc(boxKey(composer))}">
-    <textarea placeholder="${`Leave a comment on ${rangeLabel(composer)}…`}">${esc(composer.text ?? '')}</textarea>
+    <div class="hl-edit"><pre class="hl-layer" aria-hidden="true">${writtenHtml(composer.text ?? '', composer)}</pre><textarea placeholder="${`Leave a comment on ${rangeLabel(composer)}…`}">${esc(composer.text ?? '')}</textarea></div>
     <div class="actions">${composer.side === 'new' && !reply && !isFile(composer) ? '<button class="btn invisible" data-act="suggest" title="Suggest a replacement for the selected lines">± Suggest change</button>' : ''}${reply ? '' : '<button class="btn invisible" data-act="ask-ai" title="Ask Claude Code about these lines instead of commenting">Ask Claude</button>'}<span class="spacer"></span>
       <button class="btn" data-act="cancel" title="Esc">Cancel</button>
       <button class="btn" data-act="send-now" title="Post just this comment to GitHub now, without the rest of the review">Add single comment${SEND_KEY}</button>
@@ -532,7 +585,6 @@ function suggestionsHtml(html, path) {
   if (!html.includes('js-suggested-changes-blob')) return html
   const template = document.createElement('template')
   template.innerHTML = html
-  const language = LANGUAGES[path.split('.').pop()?.toLowerCase() ?? '']
   for (const blob of template.content.querySelectorAll('.js-suggested-changes-blob')) {
     const rows = [...blob.querySelectorAll('tr')].map(tr => {
       const code = tr.querySelector('.blob-code-inner')
@@ -540,7 +592,7 @@ function suggestionsHtml(html, path) {
     })
     const box = document.createElement('div')
     box.className = 'suggestion'
-    box.innerHTML = suggestionTable(rows.filter(r => r.del), rows.filter(r => !r.del), language)
+    box.innerHTML = suggestionTable(rows.filter(r => r.del), rows.filter(r => !r.del), snippetLanguage(path, rows.map(r => r.text), Number(rows[0]?.num) || undefined))
     blob.replaceWith(box)
   }
   return template.innerHTML
@@ -557,7 +609,7 @@ function suggestionTable(del, add, language) {
 function bodyWithSuggestions(c) {
   if (!c.code || !c.text.includes('```suggestion')) return esc(c.text)
   const first = c.start ?? c.line
-  const language = LANGUAGES[c.path.split('.').pop()?.toLowerCase() ?? '']
+  const language = snippetLanguage(c.path, c.code.split('\n'), first)
   const old = c.code.split('\n').map((text, i) => ({ del: true, num: String(first + i), text }))
   return c.text
     .split(/\n?```suggestion\n([\s\S]*?)\n?```\n?/)
@@ -1958,6 +2010,7 @@ function insertSuggestion(composer, area) {
   const block = `${before && !before.endsWith('\n') ? '\n' : ''}\`\`\`suggestion\n${codeAt(composer)}\n\`\`\`\n`
   area.setRangeText(block, area.selectionStart, area.selectionEnd, 'end')
   area.focus()
+  paintWritten(area)
   composer.text = area.value
   saveDraft()
 }
@@ -2648,7 +2701,11 @@ document.addEventListener('change', event => {
   if (t.dataset.toggle === 'whitespace') setPref('whitespace', !t.checked)
 })
 
+// the highlighted code under a comment box scrolls with it
+document.addEventListener('scroll', event => event.target.matches?.('.hl-edit textarea') && (event.target.previousElementSibling.scrollTop = event.target.scrollTop), true)
+
 document.addEventListener('keydown', event => {
+  if (event.key === 'Tab' && indentCode(event)) return
   if (event.key === 'Escape' && versionsOpen) {
     versionsOpen = false
     return renderHeader()
@@ -2716,6 +2773,7 @@ document.addEventListener('keydown', event => {
 
 document.addEventListener('input', event => {
   const area = event.target
+  paintWritten(area)
   if (area.id === 'summary') saveDraft()
   if (area.closest?.('.thread-note')) {
     const note = noteAt(area.closest('.thread-note').dataset.thread)
