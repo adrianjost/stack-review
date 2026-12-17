@@ -246,6 +246,18 @@ async function buildStack(repo, number, note) {
 
 /* actions from the review page */
 
+// a repo's labels and people: answered at once from memory or disk, refreshed in the background after 10 minutes
+async function repoList(kind, repo, load) {
+  const r = resource(`${kind}:${repo}`, async () => {
+    const result = await load()
+    if (!result.ok) throw new Error(result.message)
+    return { items: result.data }
+  }, 10 * 60_000)
+  if (!r.refreshing && Date.now() - r.at > r.maxAge) refresh(r)
+  if (!r.data?.items) await r.refreshing
+  return r.data?.items ? { ok: true, data: r.data.items } : { ok: false, message: r.data?.error ?? 'GitHub did not answer.' }
+}
+
 async function act(r, body) {
   const ctx = contextOf(r)
   const [, repo] = r.key.match(/^stack:(.+)#\d+$/)
@@ -294,11 +306,13 @@ async function act(r, body) {
     case 'pr-ready':
       return changes(await gh.setReady(repo, number, !!body.ready))
     case 'reviewers-load':
-      return gh.loadReviewers(repo, number, String(body.query ?? ''))
+      return gh.loadReviewers(repo, number)
+    case 'people-load':
+      return repoList('people', repo, () => gh.loadPeople(repo))
     case 'reviewers-set':
       return changes(await gh.setReviewers(repo, number, body.add ?? [], body.remove ?? []))
     case 'labels-load':
-      return gh.loadLabels(repo)
+      return repoList('labels', repo, () => gh.loadLabels(repo))
     case 'labels-set':
       return changes(await gh.setLabels(repo, number, body.add, body.remove))
     default:

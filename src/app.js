@@ -2127,7 +2127,7 @@ function renderPicker() {
   const sections = [
     ['Suggestions', take(picker.data.suggestions)],
     ['Requested', take(picker.data.requested)],
-    ['Everyone else', take([...picker.data.users, ...picker.extra])],
+    ['Everyone else', take(picker.data.users)],
   ]
   const row = p => {
     const state = reviewed.get(p.login)
@@ -2140,7 +2140,7 @@ function renderPicker() {
     sections
       .filter(([, people]) => people.length)
       .map(([title, people]) => `<div class="picker-section">${title}</div>${people.map(row).join('')}`)
-      .join('') || `<div class="empty-note">${picker.searching ? 'Searching…' : 'Nobody found.'}</div>`
+      .join('') || '<div class="empty-note">Nobody found.</div>'
   const added = [...picker.selected].filter(l => !picker.initial.has(l)).length
   const removed = [...picker.initial].filter(l => !picker.selected.has(l)).length
   foot.textContent = added || removed ? `${added} to add, ${removed} to remove: applied when you close this` : 'Close to apply'
@@ -2179,7 +2179,22 @@ function renderLabelPicker(list, foot) {
   foot.textContent = added || removed ? `${added} to add, ${removed} to remove: applied when you close this` : 'Close to apply'
 }
 
+// the repo's labels and people, loaded with the page so pickers open with them and search right away
 let repoLabels = null
+let repoPeople = null
+let preloaded = false
+
+function preloadPickers() {
+  if (preloaded) return
+  preloaded = true
+  runAction({ type: 'labels-load' }).then(r => r?.ok && (repoLabels = r.data), () => {})
+  runAction({ type: 'people-load' }).then(r => {
+    if (!r?.ok) return
+    repoPeople = r.data
+    // fetched now, the avatars are already there when the picker opens
+    for (const p of r.data) if (MEDIA_HOSTS.test(p.avatarUrl ?? '')) new Image().src = p.avatarUrl
+  }, () => {})
+}
 
 async function openLabelPicker(button) {
   showPicker(button, 'Apply labels', 'Filter labels')
@@ -2199,49 +2214,35 @@ async function openPicker(button) {
   const number = Number(button.dataset.number)
   const pr = state.rows.find(r => r.pr?.number === number)?.pr
   const requested = new Set((pr?.reviewers ?? []).filter(r => r.state === 'REQUESTED').map(r => r.name))
-  const cached = state.people ?? []
-  // shows the people seen before right away; GitHub's answer replaces them
-  const data = cached.length ? { suggestions: [], requested: cached.filter(p => requested.has(p.login)), reviewed: [], users: cached } : null
-  picker = { number, query: '', selected: new Set(requested), initial: requested, extra: [], data }
+  // everyone in the repo shows at once; this PR's suggestions and past reviewers join when GitHub answers
+  // an author cannot review their own PR
+  const others = people => people.filter(p => p.login !== pr?.author)
+  const everyone = people => ({ suggestions: [], requested: people.filter(p => requested.has(p.login)), reviewed: [], users: others(people) })
+  picker = { number, query: '', selected: new Set(requested), initial: requested, data: repoPeople && everyone(repoPeople) }
   renderPicker()
-  const result = await runAction({ type: 'reviewers-load', number }).catch(() => null)
+  const [result, people] = await Promise.all([
+    runAction({ type: 'reviewers-load', number }).catch(() => null),
+    repoPeople ? null : runAction({ type: 'people-load' }).catch(() => null),
+  ])
+  if (people?.ok) repoPeople = people.data
   if (picker?.number !== number) return
   if (!result?.ok) {
-    if (!picker.data) picker.error = result?.message ?? 'The review server did not answer.'
+    if (repoPeople) picker.data ??= everyone(repoPeople)
+    else picker.error = result?.message ?? people?.message ?? 'The review server did not answer.'
   } else {
     const added = [...picker.selected].filter(l => !picker.initial.has(l))
     const removed = new Set([...picker.initial].filter(l => !picker.selected.has(l)))
-    picker.data = result.data
+    picker.data = { ...result.data, users: others(repoPeople ?? []) }
     picker.initial = new Set(result.data.requested.map(p => p.login))
     picker.selected = new Set([...picker.initial, ...added].filter(l => !removed.has(l)))
-    remember([...result.data.suggestions, ...result.data.requested, ...result.data.users])
   }
   renderPicker()
 }
 
-function remember(people) {
-  state.people = [...people, ...(state.people ?? [])].filter((p, i, list) => p?.login && list.findIndex(o => o.login === p.login) === i)
-}
-
-let searchTimer
-
+// the whole list is here already, so search filters it without asking GitHub
 function searchPicker(query) {
   picker.query = query
   renderPicker()
-  clearTimeout(searchTimer)
-  if (!query || !picker.data || picker.kind === 'labels') return
-  searchTimer = setTimeout(async () => {
-    picker.searching = true
-    renderPicker()
-    const result = await runAction({ type: 'reviewers-load', number: picker.number, query }).catch(() => null)
-    if (!picker) return
-    picker.searching = false
-    if (result?.ok) {
-      picker.extra = [...picker.extra, ...result.data.users]
-      remember(result.data.users)
-    }
-    renderPicker()
-  }, 350)
 }
 
 async function closePicker() {
@@ -2723,6 +2724,7 @@ async function poll() {
         if (fallback) select(fallback.branch)
       }
       renderStack()
+      if (state.rows.length) preloadPickers()
       if (!stackRows().length) $('#notice').textContent = serverNotice() || 'Loading this pull request from GitHub…'
       deferred = { restarted: restarted || !!deferred?.restarted, threadsWere: deferred?.threadsWere ?? threadsWere }
       flushState()

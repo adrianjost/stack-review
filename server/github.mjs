@@ -302,15 +302,33 @@ export async function loadLabels(repo) {
   return { ok: true, data: JSON.parse(result.stdout).map(l => ({ name: l.name, color: l.color, description: l.description || undefined })) }
 }
 
-export async function loadReviewers(repo, number, search = '') {
+// everyone who can be asked for a review in a repo; the page searches this list itself
+export async function loadPeople(repo) {
+  const people = []
+  let after = null
+  // shortcut: stops at 1000 people, page further if a repo ever has more
+  for (let page = 0; page < 10; page++) {
+    const data = await gql(
+      'query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){assignableUsers(first:100,after:$after){nodes{login name avatarUrl(size:40)} pageInfo{hasNextPage endCursor}}}}',
+      { ...splitRepo(repo), after },
+    )
+    const users = data.repository.assignableUsers
+    people.push(...users.nodes)
+    if (!users.pageInfo.hasNextPage) break
+    after = users.pageInfo.endCursor
+  }
+  return { ok: true, data: people }
+}
+
+// who GitHub suggests for one PR, and who was asked or reviewed already
+export async function loadReviewers(repo, number) {
   const data = await gql(
-    'query($owner:String!,$name:String!,$number:Int!,$search:String){repository(owner:$owner,name:$name){' +
+    'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){' +
       'pullRequest(number:$number){author{login} suggestedReviewers{isAuthor reviewer{login name avatarUrl(size:40)}} ' +
       'reviewRequests(first:50){nodes{requestedReviewer{... on User{login name avatarUrl(size:40)}}}} ' +
       'latestOpinionatedReviews(first:50){nodes{state author{login ... on User{name avatarUrl(size:40)}}}} ' +
-      'latestReviews(first:50){nodes{state author{login ... on User{name avatarUrl(size:40)}}}}} ' +
-      'assignableUsers(first:100,query:$search){nodes{login name avatarUrl(size:40)}}}}',
-    { ...splitRepo(repo), number, search: search.slice(0, 100) },
+      'latestReviews(first:50){nodes{state author{login ... on User{name avatarUrl(size:40)}}}}}}}',
+    { ...splitRepo(repo), number },
   )
   const pr = data.repository.pullRequest
   const author = pr.author?.login
@@ -324,7 +342,6 @@ export async function loadReviewers(repo, number, search = '') {
       reviewed: [...pr.latestOpinionatedReviews.nodes, ...pr.latestReviews.nodes]
         .filter((n, i, all) => n.author && all.findIndex(o => o.author?.login === n.author.login) === i)
         .map(n => ({ ...n.author, state: n.state })),
-      users: strip(data.repository.assignableUsers.nodes),
     },
   }
 }
