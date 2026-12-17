@@ -2,6 +2,7 @@
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { splitQuery } from './filters.mjs'
 
 export const APP = join(homedir(), 'Library/Application Support/stack-review')
 export const CACHE = join(homedir(), 'Library/Caches/stack-review')
@@ -72,23 +73,34 @@ const LIST_FIELDS =
   'timelineItems(itemTypes:[REVIEW_REQUESTED_EVENT],last:20){nodes{... on ReviewRequestedEvent{createdAt requestedReviewer{... on User{login} ... on Bot{login} ... on Team{name}}}}}'
 
 // one query per section, in parallel: GitHub times out on all of them in one request, and one bad query only blanks its own section
-export async function searchSections(sections) {
+export async function searchSections(sections, pageSize = 50) {
+  const parts = sections.map(s => {
+    try {
+      return splitQuery(s.query)
+    } catch (error) {
+      return { error: error.message }
+    }
+  })
+  // who you are comes with the first search that runs
+  const first = parts.findIndex(p => !p.error)
   const results = await Promise.all(
     sections.map((s, i) =>
-      gql(`query($q:String!){${i ? '' : 'viewer{login avatarUrl(size:40)} '}search(query:$q,type:ISSUE,first:50){issueCount nodes{... on PullRequest{${LIST_FIELDS}}}}}`, {
-        q: s.query,
-      }).catch(error => ({ error: error.message })),
+      parts[i].error
+        ? parts[i]
+        : gql(`query($q:String!){${i === first ? 'viewer{login avatarUrl(size:40)} ' : ''}search(query:$q,type:ISSUE,first:${pageSize}){issueCount nodes{... on PullRequest{${LIST_FIELDS}}}}}`, {
+            q: parts[i].search,
+          }).catch(error => ({ error: error.message })),
     ),
   )
   if (results.every(r => r.error)) throw new Error(results[0].error)
   return {
-    viewer: results[0].viewer,
-    sections: sections.map((s, i) => ({
-      ...s,
-      error: results[i].error,
-      count: results[i].search?.issueCount ?? 0,
-      items: (results[i].search?.nodes ?? []).filter(n => n?.number).map(listItem),
-    })),
+    viewer: results.find(r => r.viewer)?.viewer,
+    sections: sections.map((s, i) => {
+      const filters = parts[i].filters ?? []
+      const items = (results[i].search?.nodes ?? []).filter(n => n?.number).map(listItem).filter(item => filters.every(f => f(item)))
+      // shortcut: app filters see only GitHub's first 50 results; page the search if a base query finds more
+      return { ...s, error: results[i].error, count: filters.length ? items.length : (results[i].search?.issueCount ?? 0), items }
+    }),
   }
 }
 
@@ -126,6 +138,8 @@ function listItem(pr) {
       .filter(r => r.author?.login && (r.author.__typename !== 'Bot' || asked.has(r.author.login)))
       .map(r => ({ login: r.author.login, state: r.state }))
       .filter((r, i, all) => all.findIndex(o => o.login === r.login) === i),
+    // everyone asked for a review, done or not (teams by name), for app:fully-approved
+    asked: [...asked].filter(Boolean),
     avatars: Object.fromEntries(
       [...pr.reviewRequests.nodes.map(r => r.requestedReviewer), ...pr.latestOpinionatedReviews.nodes.map(r => r.author), ...pr.latestReviews.nodes.map(r => r.author)]
         .filter(who => who?.avatarUrl)

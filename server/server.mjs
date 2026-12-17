@@ -48,11 +48,13 @@ const hasToken = value => {
 
 const DEFAULT_SECTIONS = [
   { title: 'Needs your review', query: 'is:pr is:open review-requested:@me archived:false sort:updated-desc', prefetch: true },
-  { title: 'Returned to you', query: 'is:pr is:open author:@me review:changes_requested archived:false sort:updated-desc' },
-  { title: 'Approved', query: 'is:pr is:open author:@me review:approved archived:false sort:updated-desc' },
+  // app: filters run on GitHub's results, for what its search can't say (see server/filters.mjs)
+  { title: 'Returned to you', query: 'is:pr is:open author:@me draft:false archived:false sort:updated-desc app:returned' },
+  { title: 'Fully approved', query: 'is:pr is:open author:@me review:approved archived:false sort:updated-desc app:fully-approved' },
+  { title: 'Partially approved', query: 'is:pr is:open author:@me review:approved archived:false sort:updated-desc app:partially-approved' },
   { title: 'Waiting for reviewers', query: 'is:pr is:open author:@me draft:false -review:approved -review:changes_requested archived:false sort:updated-desc' },
   { title: 'Drafts', query: 'is:pr is:open author:@me draft:true archived:false sort:updated-desc' },
-  { title: 'Recently merged', query: 'is:pr author:@me is:merged sort:updated-desc' },
+  { title: 'Recently merged', query: 'is:pr author:@me is:merged sort:updated-desc', lazy: true, showCount: false },
 ]
 const configFile = join(APP, 'config.json')
 const readJson = file => {
@@ -67,7 +69,15 @@ let config = { sections: DEFAULT_SECTIONS, ...readJson(configFile) }
 function cleanSections(list) {
   if (!Array.isArray(list)) return undefined
   const sections = list
-    .map(s => ({ title: String(s?.title ?? '').trim().slice(0, 80), query: String(s?.query ?? '').trim().slice(0, 500), prefetch: !!s?.prefetch }))
+    .map(s => ({
+      title: String(s?.title ?? '').trim().slice(0, 80),
+      query: String(s?.query ?? '').trim().slice(0, 500),
+      prefetch: !!s?.prefetch,
+      // searched only while a window has it expanded
+      lazy: !!s?.lazy,
+      // how many PRs it has, in its header and the sidebar
+      showCount: s?.showCount !== false,
+    }))
     .filter(s => s.title && s.query)
     .slice(0, 12)
   return sections.length ? sections : undefined
@@ -171,18 +181,62 @@ function didOn(repo, number, what) {
   if (inbox.data) publish(inbox, applyRecent(inbox.data, recent))
 }
 
+// lazy sections a window has expanded, by query, with when a window last said so: each window renews them as it polls,
+// so one stays searched while any window has it open, and drops out a while after the last one closed or went away
+const openLazy = new Map()
+const LEASE = 2 * 60_000
+const isOpen = query => Date.now() - (openLazy.get(query) ?? 0) < LEASE
+const loadingSections = new Set()
+
 async function buildInbox() {
-  const { viewer, sections } = await gh.searchSections(config.sections)
-  // a section that failed (often a network blip after the Mac wakes) keeps its last known PRs under the warning
+  const wanted = config.sections.filter(s => !s.lazy || isOpen(s.query))
+  const found = wanted.length ? await gh.searchSections(wanted) : { viewer: undefined, sections: [] }
+  const viewer = found.viewer
   const before = new Map((inbox.data?.sections ?? []).map(s => [s.query, s]))
+  const sections = config.sections.map(s => found.sections.find(f => f.query === s.query) ?? { ...s, items: [], count: 0, unloaded: true })
+  // a section that failed (often a network blip after the Mac wakes) keeps its last known PRs under the warning
   for (const s of sections) if (s.error && before.has(s.query)) Object.assign(s, { items: before.get(s.query).items, count: before.get(s.query).count })
   const repos = [...new Set(sections.flatMap(s => s.items.map(i => i.repo)))]
   const lists = new Map(await Promise.all(repos.map(async repo => [repo, await openPrs(repo, 60_000).catch(() => [])])))
   for (const item of sections.flatMap(s => s.items)) item.stack = stackPosition(lists.get(item.repo) ?? [], item.number)
   const activity = await gh.activity().catch(error => ({ error: error.message }))
+  // a lazy section opened while this ran was loaded on its own (this search left it out): keep that
+  for (const [i, s] of sections.entries()) {
+    const now = s.unloaded && isOpen(s.query) && inbox.data?.sections?.find(n => n.query === s.query)
+    if (now && !now.unloaded) sections[i] = now
+  }
   prefetch(sections.filter(s => s.prefetch).flatMap(s => s.items))
   const data = { viewer: viewer ?? inbox.data?.viewer, sections, activity: Array.isArray(activity) ? activity : (inbox.data?.activity ?? []), activityError: activity.error, at: Date.now() }
   return applyRecent(data, recent)
+}
+
+/** Searches one lazy section just opened and puts it into the inbox, without waiting for a full refresh. */
+async function loadSection(query) {
+  const section = config.sections.find(s => s.query === query)
+  const put = found => {
+    if (!isOpen(query) || !inbox.data?.sections) return
+    publish(inbox, applyRecent({ ...inbox.data, sections: inbox.data.sections.map(s => (s.query === query ? { ...found, unloaded: false } : s)) }, recent))
+  }
+  // GitHub takes seconds for 50 PRs with their reviews: the first 10 show first, with only the stacks already known
+  const search = async (first, fetchLists) => {
+    const [found] = (await gh.searchSections([section], first)).sections
+    const repos = [...new Set(found.items.map(i => i.repo))]
+    const lists = new Map(await Promise.all(repos.map(async repo => [repo, fetchLists ? await openPrs(repo, 60_000).catch(() => []) : (openLists.get(repo)?.list ?? [])])))
+    for (const item of found.items) item.stack = stackPosition(lists.get(item.repo) ?? [], item.number)
+    return found
+  }
+  let done = false
+  try {
+    const all = search(50, true).finally(() => (done = true))
+    const some = await search(10, false).catch(() => undefined)
+    if (some && !done) put(some)
+    put(await all)
+  } catch (error) {
+    // shown as the section's warning; the next full refresh tries again
+    put({ ...section, items: [], count: 0, error: error.message })
+  } finally {
+    loadingSections.delete(query)
+  }
 }
 
 // opening a PR from the inbox should find its stack, refs and blobs already local
@@ -660,6 +714,22 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true })
     }
     if (url.pathname === '/api/config') return send(res, 200, { ...config, defaults: DEFAULT_SECTIONS })
+    if (url.pathname === '/api/section-open' && req.method === 'POST') {
+      // the lazy sections a window has open, renewed as it polls
+      const { queries } = await readBody(req, 16 * 1024)
+      if (!Array.isArray(queries)) return send(res, 400, { error: 'Expected the open sections’ queries.' })
+      for (const query of queries) {
+        if (!config.sections.some(s => s.lazy && s.query === query)) continue
+        const was = isOpen(query)
+        openLazy.set(query, Date.now())
+        const shown = inbox.data?.sections?.find(s => s.query === query)
+        if ((!was || !shown || shown.unloaded) && !loadingSections.has(query)) {
+          loadingSections.add(query)
+          loadSection(query)
+        }
+      }
+      return send(res, 200, { ok: true })
+    }
     if (url.pathname === '/api/claude' && req.method === 'POST') return send(res, 200, setUpClaude(await readBody(req, 8 * 1024)))
     if (url.pathname === '/api/claude') return send(res, 200, await serve(claude, since, q.get('force') === '1' && !settingUp()))
     if (url.pathname === '/api/update' && req.method === 'POST') return send(res, 200, await installUpdate())

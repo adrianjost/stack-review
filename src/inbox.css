@@ -281,7 +281,7 @@ body.inbox-page {
 }
 
 #editor {
-  width: min(900px, 92vw);
+  width: min(1040px, 94vw);
   color: var(--text);
   background: var(--bg);
   border: 1px solid var(--border);
@@ -300,7 +300,7 @@ body.inbox-page {
 
 .editor-row {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr) auto 28px 28px 28px;
+  grid-template-columns: 200px minmax(0, 1fr) auto auto auto 28px 28px 28px;
   gap: 8px;
   align-items: center;
   margin: 8px 0;

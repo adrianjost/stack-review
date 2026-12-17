@@ -29,6 +29,9 @@ const store = (key, value) => {
 
 let data = { version: -1 }
 let collapsed = new Set(stored('inbox-collapsed', []))
+// sections that load when opened start closed: these are the ones you opened
+const opened = new Set(stored('inbox-opened', []))
+let renewedAt = 0
 let repoFilter = stored('inbox-repo', '')
 // each section sorts on its own (stored by section); sortBy is the one of the section being drawn
 let sortBy = ''
@@ -267,10 +270,23 @@ function sectionsShown() {
   const sections = (data.sections ?? []).map((s, i) => {
     const items = s.items.filter(matches)
     sortBy = sortOf(s)
-    return { key: `s:${s.title}`, title: s.title, sort: sortBy, error: s.error, total: s.count, shown: items.length, rows: blocksOf(items).map(blockHtml), index: i }
+    return {
+      key: `s:${s.title}`,
+      title: s.title,
+      query: s.query,
+      lazy: s.lazy,
+      unloaded: s.unloaded,
+      counted: s.showCount !== false && !s.unloaded,
+      sort: sortBy,
+      error: s.error,
+      total: s.count,
+      shown: items.length,
+      rows: blocksOf(items).map(blockHtml),
+      index: i,
+    }
   })
   const notes = (data.activity ?? []).filter(n => (!repoFilter || n.repo === repoFilter) && matches({ ...n, author: '', headRefName: '', labels: [] }))
-  const activity = { key: 'activity', title: 'Activity on your work', error: data.activityError, total: notes.length, shown: notes.length, rows: notes.map(activityRow) }
+  const activity = { key: 'activity', title: 'Activity on your work', counted: true, error: data.activityError, total: notes.length, shown: notes.length, rows: notes.map(activityRow) }
   // activity sits right after the first section: new comments matter about as much as review requests
   return sections.length ? [sections[0], activity, ...sections.slice(1)] : [activity]
 }
@@ -282,7 +298,7 @@ function render() {
   problem.hidden = !data.error
   problem.innerHTML = data.error ? `<strong>${esc(data.error)}</strong>${data.fix ? ` Run <code>${esc(data.fix)}</code> in a terminal, then refresh.` : ' Showing the last known state.'}` : ''
 
-  const repos = [...new Set((data.sections ?? []).flatMap(s => s.items.map(i => i.repo)))].sort()
+  const repos = [...new Set([...(data.sections ?? []).flatMap(s => s.items.map(i => i.repo)), ...(repoFilter ? [repoFilter] : [])])].sort()
   $('#repo-filter').innerHTML = `<option value="">All repositories</option>${repos.map(r => `<option value="${esc(r)}"${r === repoFilter ? ' selected' : ''}>${esc(r)}</option>`).join('')}`
 
   const sections = sectionsShown()
@@ -293,21 +309,21 @@ function render() {
     $('#open-pr').innerHTML = `<span>Open <strong>${esc(wanted.repo)}#${wanted.number}</strong> with its stack</span><kbd class="keys">↵</kbd>`
   }
   $('#nav-list').innerHTML = sections
-    .map(s => `<button class="nav-item" data-goto="${esc(s.key)}"><span>${esc(s.title)}</span><span class="muted">${s.shown}</span></button>`)
+    .map(s => `<button class="nav-item" data-goto="${esc(s.key)}"><span>${esc(s.title)}</span><span class="muted">${s.counted ? s.shown : ''}</span></button>`)
     .join('')
   $('#sections').innerHTML = sections
     .map(s => {
-      const closed = collapsed.has(s.key) || !s.shown
+      const closed = s.lazy ? !opened.has(s.key) || (!s.unloaded && !s.shown) : collapsed.has(s.key) || !s.shown
       const capped = s.total > s.shown && !$('#filter').value && !repoFilter && s.key !== 'activity' ? `<div class="more muted">Showing the latest ${s.shown} of ${s.total}.</div>` : ''
       return `<section class="box${closed ? ' closed' : ''}" id="${esc(s.key)}">
-        <header data-toggle="${esc(s.key)}"><span class="chevron-icon">›</span><strong>${esc(s.title)}</strong><span class="muted">${s.shown}</span>${s.error ? `<span class="error" title="${esc(s.error)}">⚠ ${esc(s.error)}</span>` : ''}${
+        <header data-toggle="${esc(s.key)}"><span class="chevron-icon">›</span><strong>${esc(s.title)}</strong><span class="muted">${s.counted ? s.shown : ''}</span>${s.error ? `<span class="error" title="${esc(s.error)}">⚠ ${esc(s.error)}</span>` : ''}${
           s.sort === undefined
             ? ''
             : `<select class="section-sort" data-sort-section="${esc(s.title)}" aria-label="Sort ${esc(s.title)}">${Object.entries(SORTS)
                 .map(([key, [label]]) => `<option value="${key}"${key === s.sort ? ' selected' : ''}>${esc(label)}</option>`)
                 .join('')}</select>`
         }</header>
-        ${closed ? '' : `<div class="rows">${s.rows.join('')}</div>${capped}`}
+        ${closed ? '' : s.unloaded ? '<div class="more muted">Loading from GitHub…</div>' : `<div class="rows">${s.rows.join('')}</div>${capped}`}
       </section>`
     })
     .join('')
@@ -316,6 +332,30 @@ function render() {
     el.style.setProperty('--label-ink', labelInk(el.dataset.color))
   }
   document.title = `Inbox${data.sections?.[0]?.count ? ` (${data.sections[0].count})` : ''}`
+}
+
+/** Tells the server which lazy sections this window has open, so it searches them; renewed as the window polls. */
+function renewOpen(now = false) {
+  if (!now && Date.now() - renewedAt < 20_000) return
+  const queries = (data.sections ?? []).filter(s => s.lazy && opened.has(`s:${s.title}`)).map(s => s.query)
+  if (!queries.length) return
+  renewedAt = Date.now()
+  post('/api/section-open', { queries }).catch(() => {})
+}
+
+/** Opens or closes a section, the lazy kind on the server too. */
+function setOpen(key, open) {
+  const section = data.sections?.find(s => `s:${s.title}` === key)
+  if (section?.lazy) {
+    if (open) opened.add(key)
+    else opened.delete(key)
+    store('inbox-opened', [...opened])
+    if (open) renewOpen(true)
+  } else {
+    if (open) collapsed.delete(key)
+    else collapsed.add(key)
+    store('inbox-collapsed', [...collapsed])
+  }
 }
 
 const update = next => {
@@ -330,6 +370,7 @@ async function poll() {
     while (document.hidden && data.at) await new Promise(resolve => document.addEventListener('visibilitychange', resolve, { once: true }))
     try {
       update(await api(`/api/inbox?v=${data.version}`))
+      renewOpen()
     } catch {
       $('#status').textContent = 'The local server is not running: start it with stack-review'
       await new Promise(resolve => setTimeout(resolve, 3000))
@@ -348,6 +389,8 @@ function renderEditor() {
       <input data-field="title" value="${esc(s.title)}" placeholder="Title" aria-label="Title">
       <input data-field="query" value="${esc(s.query)}" placeholder="is:pr is:open review-requested:@me" aria-label="GitHub search query">
       <label title="Fetch these PRs' code in the background"><input type="checkbox" data-field="prefetch"${s.prefetch ? ' checked' : ''}> Preload</label>
+      <label title="Search GitHub for this section only while it is expanded; it starts collapsed"><input type="checkbox" data-field="lazy"${s.lazy ? ' checked' : ''}> Load when open</label>
+      <label title="Show how many PRs it has, in its header and the sidebar"><input type="checkbox" data-field="showCount"${s.showCount !== false ? ' checked' : ''}> Count</label>
       <button type="button" class="btn icon invisible" data-move-row="${i}" data-step="-1" title="Move up" aria-label="Move section up"${i === 0 ? ' disabled' : ''}>↑</button>
       <button type="button" class="btn icon invisible" data-move-row="${i}" data-step="1" title="Move down" aria-label="Move section down"${i === draft.length - 1 ? ' disabled' : ''}>↓</button>
       <button type="button" class="btn icon invisible" data-remove-row="${i}" title="Remove this section">✕</button>
@@ -402,13 +445,14 @@ document.addEventListener('click', event => {
   if (toggle) {
     event.preventDefault()
     const key = toggle.dataset.toggle
-    if (!collapsed.delete(key)) collapsed.add(key)
-    store('inbox-collapsed', [...collapsed])
+    // stacks and plain sections: open unless collapsed; lazy sections: closed unless opened
+    if (key.startsWith('s:') && data.sections?.some(s => s.lazy && `s:${s.title}` === key)) setOpen(key, !opened.has(key))
+    else setOpen(key, collapsed.has(key))
     return render()
   }
   const goto = t.closest('[data-goto]')
   if (goto) {
-    collapsed.delete(goto.dataset.goto)
+    setOpen(goto.dataset.goto, true)
     render()
     document.getElementById(goto.dataset.goto)?.scrollIntoView({ block: 'start' })
     return
@@ -430,11 +474,16 @@ document.addEventListener('click', event => {
     post('/api/config', { sections: draft })
       .then(() => {
         $('#editor').close()
-        // the new order shows at once; the refresh after it brings new and renamed sections
+        // the refresh after it brings new and renamed sections
         // by query, which a rename leaves alone; sections not in the draft go last
         const rank = section => draft.findIndex(d => d.query.trim() === section.query) >>> 0
         if (data?.sections) {
-          data = { ...data, sections: [...data.sections].sort((a, b) => rank(a) - rank(b)) }
+          // the order and the count and load options show at once
+          const options = section => {
+            const d = draft.find(d => d.query.trim() === section.query)
+            return d ? { ...section, showCount: d.showCount !== false, lazy: !!d.lazy } : section
+          }
+          data = { ...data, sections: [...data.sections].sort((a, b) => rank(a) - rank(b)).map(options) }
           render()
         }
       })
@@ -461,7 +510,7 @@ document.addEventListener('input', event => {
   const field = event.target.dataset.field
   if (field) {
     const row = draft[Number(event.target.closest('[data-row]').dataset.row)]
-    row[field] = field === 'prefetch' ? event.target.checked : event.target.value
+    row[field] = event.target.type === 'checkbox' ? event.target.checked : event.target.value
   }
   if (event.target.id === 'filter') render()
 })
