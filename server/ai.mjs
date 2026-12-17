@@ -36,6 +36,34 @@ export function diffForPrompt(diff, isGenerated) {
   return skipped ? `${text}\n(${skipped} generated files such as lockfiles are left out)` : text
 }
 
+const REVIEW_STATES = { APPROVED: 'approved', CHANGES_REQUESTED: 'requested changes', COMMENTED: 'commented', DISMISSED: 'had a review dismissed' }
+const quote = body => (body ?? '').trim().slice(0, 4000).replace(/\n/g, '\n    ')
+
+/** The PR's conversation and line comments that Claude hasn't seen yet (ids in `seen`), as text, and the ids of all it sends. */
+// shortcut: edited comments aren't sent again, and the text stops at 60 KB; send edits and page older comments if reviews get that long
+export function commentsForPrompt(pr, seen) {
+  const ids = []
+  const out = []
+  const take = (c, line) => {
+    if (seen.has(c.id)) return
+    ids.push(c.id)
+    out.push(line)
+  }
+  for (const c of pr.timeline ?? []) {
+    const what = c.kind === 'review' ? ` ${REVIEW_STATES[c.state] ?? 'reviewed'}` : ''
+    take(c, `- @${c.author}${what}, ${c.createdAt}${c.body?.trim() ? `: ${quote(c.body)}` : ''}`)
+  }
+  for (const t of pr.threads ?? []) {
+    const where = t.file ? `\`${t.path}\`` : `\`${t.path}\` ${t.start ? `lines ${t.start}–${t.line}` : `line ${t.line ?? t.originalLine}`}${t.side === 'old' ? ' (old version)' : ''}`
+    const state = [t.resolved && 'resolved', t.outdated && 'outdated'].filter(Boolean).join(', ')
+    for (const c of t.comments) take(c, `- On ${where}${state ? ` (${state})` : ''}, @${c.author}, ${c.createdAt}: ${quote(c.body)}`)
+  }
+  if (!out.length) return { text: '', ids }
+  const before = [...(pr.timeline ?? []), ...(pr.threads ?? []).flatMap(t => t.comments)].some(c => seen.has(c.id))
+  const text = `${before ? 'New comments on the PR since your last answer' : 'The comments on the PR so far, oldest first'}:\n${out.join('\n')}`.slice(0, 60_000)
+  return { text: `${text}\n\n`, ids }
+}
+
 const where = (cwd, path) => (path ? relative(cwd, path) || path : '')
 function activityOf(tool, cwd) {
   const input = tool.input ?? {}

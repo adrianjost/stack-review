@@ -6,7 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { askClaude, checkout, claudeState, diffForPrompt, inLane, installClaude, signIn } from './ai.mjs'
+import { askClaude, checkout, claudeState, commentsForPrompt, diffForPrompt, inLane, installClaude, signIn } from './ai.mjs'
 import { cleanUp } from './cleanup.mjs'
 import { changesFor, commentableLines, diffFor, fileFor, interdiffFor, isCloned, repoDir, syncRefs } from './git.mjs'
 import * as gh from './github.mjs'
@@ -452,6 +452,9 @@ ${diffForPrompt(diff, path => GENERATED.test(path))}
           `Answer the reviewer's questions briefly and concretely, with file paths and line numbers.
 
 `
+    // the conversation and line comments go along too, and later only the ones Claude hasn't seen
+    const seen = new Set(c.data?.seen ?? [])
+    const comments = commentsForPrompt(pr, seen)
     const lines = about ? `About \`${about.path}\` ${about.start && about.start !== about.line ? `lines ${about.start}–${about.line}` : `line ${about.line}`}${about.side === 'old' ? ' (old version)' : ''}:
 \`\`\`
 ${about.code ?? ''}
@@ -464,7 +467,7 @@ ${about.code ?? ''}
       const cwd = await checkout(ctx.dir, head)
       if (job.stopped) return { error: 'Stopped.' }
       update({ activity: 'Thinking…' })
-      job.run = askClaude({ cwd, prompt: intro + lines + question, session, onUpdate: update })
+      job.run = askClaude({ cwd, prompt: intro + comments.text + lines + question, session, onUpdate: update })
       return job.run.done
     })
     session = answer.session ?? session
@@ -472,7 +475,7 @@ ${about.code ?? ''}
     Object.assign(answer, { text: result.text ?? '', html, error: result.error ?? '', running: false, activity: '' })
     // the panel turns to setting Claude Code up
     if (result.setup && !settingUp()) publish(claude, { state: result.setup }, false)
-    if (!result.error) c.data = { ...c.data, session, head }
+    if (!result.error) c.data = { ...c.data, session, head, seen: [...seen, ...comments.ids] }
   } catch (error) {
     Object.assign(answer, { error: String(error.message ?? error), running: false, activity: '' })
   } finally {

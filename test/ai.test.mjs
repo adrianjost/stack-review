@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { claudeState, signIn } from '../server/ai.mjs'
+import { claudeState, commentsForPrompt, signIn } from '../server/ai.mjs'
 
 // a stand-in `claude` that talks like Claude Code's sign-in: status from a file, login takes a pasted code
 const bin = mkdtempSync(join(tmpdir(), 'stack-review-ai-'))
@@ -55,4 +55,25 @@ test('a cancelled sign-in is no error', async () => {
     run.stop()
     assert.deepEqual(await run.done, {})
   })
+})
+
+test('the PR comments go to Claude once, and later only new ones', () => {
+  const pr = {
+    timeline: [
+      { id: 'c1', kind: 'issue-comment', author: 'vomira', createdAt: '2026-12-17T10:00:00Z', body: 'Stacked on #32700.' },
+      { id: 'r1', kind: 'review', state: 'APPROVED', author: 'adrianjost', createdAt: '2026-12-17T11:00:00Z', body: '' },
+    ],
+    threads: [{ path: 'a.vue', line: 9, start: 7, side: 'new', resolved: true, comments: [{ id: 't1', author: 'adrianjost', createdAt: '2026-12-17T10:30:00Z', body: 'Why a grid?\nAnd not flex?' }] }],
+  }
+  const first = commentsForPrompt(pr, new Set())
+  assert.deepEqual(first.ids, ['c1', 'r1', 't1'])
+  assert.match(first.text, /^The comments on the PR so far/)
+  assert.match(first.text, /@vomira, 2026-12-17T10:00:00Z: Stacked on #32700\./)
+  assert.match(first.text, /@adrianjost approved, 2026-12-17T11:00:00Z\n/)
+  assert.match(first.text, /On `a\.vue` lines 7–9 \(resolved\), @adrianjost, .*: Why a grid\?\n {4}And not flex\?/)
+  assert.deepEqual(commentsForPrompt(pr, new Set(first.ids)), { text: '', ids: [] })
+  pr.threads[0].comments.push({ id: 't2', author: 'vomira', createdAt: '2026-12-17T12:00:00Z', body: 'Columns line up.' })
+  const later = commentsForPrompt(pr, new Set(first.ids))
+  assert.deepEqual(later.ids, ['t2'])
+  assert.match(later.text, /^New comments on the PR since your last answer:\n- On `a\.vue` lines 7–9 \(resolved\), @vomira/)
 })
