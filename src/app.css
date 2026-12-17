@@ -258,7 +258,10 @@ a:hover {
 
 #sidebar-resize:hover,
 #sidebar-resize:focus-visible,
-#sidebar-resize.dragging {
+#sidebar-resize.dragging,
+#panel-resize:hover,
+#panel-resize:focus-visible,
+#panel-resize.dragging {
   background: linear-gradient(to right, transparent 2px, var(--accent) 2px, var(--accent) 4px, transparent 4px);
   outline: none;
 }
@@ -1243,7 +1246,7 @@ table:not(.split) tr.thread > td {
   z-index: 40;
   display: flex;
   flex-direction: column;
-  width: min(420px, 100vw);
+  width: min(var(--panel-size, 420px), 100vw);
   background: var(--bg);
   border-left: 1px solid var(--border);
   box-shadow: var(--shadow);
@@ -1254,10 +1257,25 @@ table:not(.split) tr.thread > td {
   display: none;
 }
 
+#panel-resize {
+  display: none;
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  right: calc(min(var(--panel-size, 420px), 100vw) - 3px);
+  width: 6px;
+  z-index: 41;
+  cursor: col-resize;
+}
+
+body:has(#comments-panel:not([hidden]), #ai-panel:not([hidden])) #panel-resize {
+  display: block;
+}
+
 /* an open panel docks beside the review instead of covering it; below 1440px the diff would get too narrow, there it covers */
 @media (min-width: 1440px) {
   body:has(#comments-panel:not([hidden]), #ai-panel:not([hidden])) {
-    --panel-width: 420px;
+    --panel-width: var(--panel-size, 420px);
   }
 
   #comments-panel,

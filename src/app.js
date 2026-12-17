@@ -2782,41 +2782,51 @@ document.addEventListener('keydown', event => {
   requestAnimationFrame(() => document.querySelector(`[role=radiogroup] > [role=radio]${key}`)?.focus())
 })
 
-const SIDEBAR_DEFAULT = 300
-const sidebarWidth = width => {
-  const clamped = Math.round(Math.min(Math.max(width, 200), Math.max(200, Math.min(700, innerWidth - 400))))
-  document.body.style.setProperty('--sidebar-width', `${clamped}px`)
-  $('#sidebar-resize').setAttribute('aria-valuenow', clamped)
-  return clamped
+/** A draggable edge that sets a width: drag it, use the arrow keys, or double-click to reset; the width is kept on this Mac. */
+function resizable(handle, { key, variable, fallback, min, max, fromPointer }) {
+  let width
+  let wanted = stored(key, fallback)
+  const set = value => {
+    width = Math.round(Math.min(Math.max(value, min), Math.max(min, max())))
+    document.body.style.setProperty(variable, `${width}px`)
+    handle.setAttribute('aria-valuenow', width)
+  }
+  const save = () => ((wanted = width), store(key, width === fallback ? undefined : width))
+  set(wanted)
+  // a narrower window shrinks it for the moment, a wider one gives the chosen width back
+  addEventListener('resize', () => set(wanted))
+  handle.addEventListener('pointerdown', event => {
+    handle.setPointerCapture(event.pointerId)
+    handle.classList.add('dragging')
+    document.body.classList.add('resizing')
+    const move = e => set(fromPointer(e.clientX))
+    handle.addEventListener('pointermove', move)
+    handle.addEventListener(
+      'lostpointercapture',
+      () => {
+        handle.removeEventListener('pointermove', move)
+        handle.classList.remove('dragging')
+        document.body.classList.remove('resizing')
+        save()
+      },
+      { once: true },
+    )
+  })
+  handle.addEventListener('dblclick', () => (set(fallback), save()))
+  handle.addEventListener('keydown', event => {
+    // the arrow moves the edge: right widens the sidebar and narrows the panel
+    const step = { ArrowLeft: -16, ArrowRight: 16 }[event.key]
+    if (!step) return
+    event.preventDefault()
+    set(fromPointer(handle.getBoundingClientRect().left + 3 + step))
+    save()
+  })
 }
-sidebarWidth(stored('sidebarWidth', SIDEBAR_DEFAULT))
-const saveSidebarWidth = width => store('sidebarWidth', width === SIDEBAR_DEFAULT ? undefined : width)
-$('#sidebar-resize').addEventListener('pointerdown', event => {
-  const handle = event.currentTarget
-  handle.setPointerCapture(event.pointerId)
-  handle.classList.add('dragging')
-  document.body.classList.add('resizing')
-  let width = $('#sidebar').getBoundingClientRect().width
-  const move = e => (width = sidebarWidth(e.clientX))
-  handle.addEventListener('pointermove', move)
-  handle.addEventListener(
-    'lostpointercapture',
-    () => {
-      handle.removeEventListener('pointermove', move)
-      handle.classList.remove('dragging')
-      document.body.classList.remove('resizing')
-      saveSidebarWidth(width)
-    },
-    { once: true },
-  )
-})
-$('#sidebar-resize').addEventListener('dblclick', () => saveSidebarWidth(sidebarWidth(SIDEBAR_DEFAULT)))
-$('#sidebar-resize').addEventListener('keydown', event => {
-  const step = { ArrowLeft: -16, ArrowRight: 16 }[event.key]
-  if (!step) return
-  event.preventDefault()
-  saveSidebarWidth(sidebarWidth($('#sidebar').getBoundingClientRect().width + step))
-})
+const sidebarSize = () => $('#sidebar').getBoundingClientRect().width
+resizable($('#sidebar-resize'), { key: 'sidebarWidth', variable: '--sidebar-width', fallback: 300, min: 200, max: () => Math.min(700, innerWidth - 400), fromPointer: x => x })
+// the Ask Claude and Comments panels share one width; docked (from 1440px, as in app.css) the diff keeps 600px at least
+const docks = matchMedia('(min-width: 1440px)')
+resizable($('#panel-resize'), { key: 'panelWidth', variable: '--panel-size', fallback: 420, min: 320, max: () => (docks.matches ? innerWidth - sidebarSize() - 600 : innerWidth - 48), fromPointer: x => innerWidth - x })
 
 comments = stored(`comments:${selected}`, [])
 restoreDraft()
