@@ -313,3 +313,50 @@ body.inbox-page {
   color: var(--del);
   font-size: 12px;
 }
+
+/* a stack's PRs as one block under a header, lowest first */
+.stack-block {
+  border-top: 1px solid var(--border-muted);
+}
+
+.stack-block:first-child {
+  border-top: 0;
+}
+
+.stack-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--canvas);
+}
+
+.stack-head:hover {
+  text-decoration: none;
+  background: var(--selected);
+}
+
+/* centred over the dot and avatar columns, so the header text starts where the titles do */
+.stack-head .stack-icon {
+  flex: 0 0 42px;
+  margin: 0;
+  text-align: center;
+  color: var(--muted);
+}
+
+.stack-head strong {
+  white-space: nowrap;
+}
+
+.stack-head .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stack-head .pr-time {
+  margin-left: auto;
+}

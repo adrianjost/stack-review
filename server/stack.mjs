@@ -41,7 +41,8 @@ export function stackPosition(prs, number) {
     seen.add(at.number)
     layer++
   }
-  return { layer, size }
+  // root: the stack's lowest PR, which the inbox groups by
+  return { layer, size, root: root.number }
 }
 
 /**

@@ -8,15 +8,15 @@ const pr = (number, head, base, isCrossRepository = false) => ({ number, headRef
 const prs = [pr(1, 'a', 'main'), pr(2, 'b', 'a'), pr(3, 'c', 'b'), pr(4, 'd', 'b'), pr(6, 'a', 'main', true), pr(5, 'e', 'main'), pr(7, 'f', 'a', true)]
 
 test('position counts layers from trunk and the whole stack', () => {
-  assert.deepEqual(stackPosition(prs, 1), { layer: 1, size: 5 })
-  assert.deepEqual(stackPosition(prs, 3), { layer: 3, size: 5 })
-  assert.deepEqual(stackPosition(prs, 4), { layer: 3, size: 5 })
+  assert.deepEqual(stackPosition(prs, 1), { layer: 1, size: 5, root: 1 })
+  assert.deepEqual(stackPosition(prs, 3), { layer: 3, size: 5, root: 1 })
+  assert.deepEqual(stackPosition(prs, 4), { layer: 3, size: 5, root: 1 })
   assert.equal(stackPosition(prs, 5), undefined)
   assert.equal(stackPosition(prs, 6), undefined, 'a fork PR is never a parent, nor stacked on a same-named branch')
 })
 
 test('a fork PR targeting a stack branch sits on it', () => {
-  assert.deepEqual(stackPosition(prs, 7), { layer: 2, size: 5 })
+  assert.deepEqual(stackPosition(prs, 7), { layer: 2, size: 5, root: 1 })
 })
 
 test('layout lists the stack top to bottom with trunk last, side branches one column right', () => {

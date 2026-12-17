@@ -1,4 +1,6 @@
 import './find.js'
+import { blockValue, stackBlocks } from './blocks.js'
+import { sharedPrefix } from './titles.js'
 
 const token = new URLSearchParams(location.search).get('t') ?? ''
 const $ = selector => document.querySelector(selector)
@@ -44,11 +46,10 @@ const SORTS = {
   'size-desc': ['Largest first', i => i.additions + i.deletions, -1],
 }
 if (!SORTS[sortBy]) sortBy = ''
-const sorted = items => {
+// stacks are reviewed bottom-up, so each stack's PRs form one block, lowest first; sizes add up per stack
+const blocksOf = items => {
   const [, value, dir] = SORTS[sortBy]
-  if (!value) return items
-  // PRs without the value (no pending review request) go last whichever way
-  return items.map((item, i) => [item, value(item), i]).sort(([, a, i], [, b, j]) => (a == null) - (b == null) || (a < b ? -dir : a > b ? dir : i - j)).map(([item]) => item)
+  return stackBlocks(items, value, dir, sortBy.startsWith('size'))
 }
 let focusKey = ''
 // items updated before the first visit count as seen, so day one doesn't start with everything unread
@@ -110,7 +111,24 @@ function matches(item) {
   return !query || [item.title, item.author, item.headRefName, `#${item.number}`].some(text => (text ?? '').toLowerCase().includes(query))
 }
 
-function prRow(item) {
+function blockHtml(block) {
+  if (block.length < 2) return prRow(block[0])
+  const [first] = block
+  // the topic every title starts with shows once in the header, so the rows show what tells them apart
+  const prefix = sharedPrefix(block.map(i => i.title))
+  const [, value, dir, label] = SORTS[sortBy]
+  const at = label && blockValue(block, value, dir)
+  return `<div class="stack-block">
+    <a class="stack-head" href="${esc(reviewUrl(first.repo, first.number))}" title="Open the lowest of these PRs">
+      <span class="stack-icon">≡</span><strong>${esc(prefix.trim() || 'Stack')}</strong>
+      <span class="muted">${esc([...new Set(block.map(i => i.author))].join(', '))} · ${block.length} of its ${first.stack.size} PRs</span>
+      ${at ? `<span class="pr-time muted" title="${esc(`${label} ${new Date(at).toLocaleString()}`)}">${ago(Date.parse(at))}</span>` : ''}
+    </a>
+    ${block.map(item => prRow(item, prefix)).join('')}
+  </div>`
+}
+
+function prRow(item, prefix = '') {
   const viewer = data.viewer?.login
   const reReview = item.requested.includes(viewer) && item.reviews.some(r => r.login === viewer)
   const labels = item.labels
@@ -123,7 +141,7 @@ function prRow(item) {
   return `<a class="pr-row${isUnread(item) ? ' unread' : ''}${focusKey === keyOf(item) ? ' focused' : ''}" href="${esc(reviewUrl(item.repo, item.number))}" data-key="${esc(keyOf(item))}" data-updated="${esc(item.updatedAt)}">
     <span class="unread-dot" title="Updated since you last opened it"></span>
     ${avatar(item.avatar)}
-    <span class="pr-main"><span class="pr-title">${esc(item.title)}</span>
+    <span class="pr-main"><span class="pr-title" title="${esc(item.title)}">${esc(item.title.slice(prefix.length))}</span>
       <span class="pr-meta muted">${esc(item.author)} · ${esc(item.repo)} #${item.number}${reReview ? ' · <span class="re-review">re-review</span>' : ''}</span></span>
     <span class="pr-tags">${state}${labels}${more}</span>
     <span class="pr-stack" title="${item.stack ? `Layer ${item.stack.layer} of a stack of ${item.stack.size} PRs` : ''}">${item.stack ? `<span class="stack-icon">≡</span>${item.stack.layer}/${item.stack.size}` : ''}</span>
@@ -152,9 +170,12 @@ function activityRow(note) {
 }
 
 function sectionsShown() {
-  const sections = (data.sections ?? []).map((s, i) => ({ key: `s:${s.title}`, title: s.title, error: s.error, total: s.count, rows: sorted(s.items.filter(matches)).map(prRow), index: i }))
+  const sections = (data.sections ?? []).map((s, i) => {
+    const items = s.items.filter(matches)
+    return { key: `s:${s.title}`, title: s.title, error: s.error, total: s.count, shown: items.length, rows: blocksOf(items).map(blockHtml), index: i }
+  })
   const notes = (data.activity ?? []).filter(n => (!repoFilter || n.repo === repoFilter) && matches({ ...n, author: '', headRefName: '', labels: [] }))
-  const activity = { key: 'activity', title: 'Activity on your work', error: data.activityError, total: notes.length, rows: notes.map(activityRow) }
+  const activity = { key: 'activity', title: 'Activity on your work', error: data.activityError, total: notes.length, shown: notes.length, rows: notes.map(activityRow) }
   // activity sits right after the first section: new comments matter about as much as review requests
   return sections.length ? [sections[0], activity, ...sections.slice(1)] : [activity]
 }
@@ -171,14 +192,14 @@ function render() {
 
   const sections = sectionsShown()
   $('#nav-list').innerHTML = sections
-    .map(s => `<button class="nav-item" data-goto="${esc(s.key)}"><span>${esc(s.title)}</span><span class="muted">${s.rows.length}</span></button>`)
+    .map(s => `<button class="nav-item" data-goto="${esc(s.key)}"><span>${esc(s.title)}</span><span class="muted">${s.shown}</span></button>`)
     .join('')
   $('#sections').innerHTML = sections
     .map(s => {
-      const closed = collapsed.has(s.key) || !s.rows.length
-      const capped = s.total > s.rows.length && !$('#filter').value && !repoFilter && s.key !== 'activity' ? `<div class="more muted">Showing the latest ${s.rows.length} of ${s.total}.</div>` : ''
+      const closed = collapsed.has(s.key) || !s.shown
+      const capped = s.total > s.shown && !$('#filter').value && !repoFilter && s.key !== 'activity' ? `<div class="more muted">Showing the latest ${s.shown} of ${s.total}.</div>` : ''
       return `<section class="box${closed ? ' closed' : ''}" id="${esc(s.key)}">
-        <header data-toggle="${esc(s.key)}"><span class="chevron-icon">›</span><strong>${esc(s.title)}</strong><span class="muted">${s.rows.length}</span>${s.error ? `<span class="error" title="${esc(s.error)}">⚠ ${esc(s.error)}</span>` : ''}</header>
+        <header data-toggle="${esc(s.key)}"><span class="chevron-icon">›</span><strong>${esc(s.title)}</strong><span class="muted">${s.shown}</span>${s.error ? `<span class="error" title="${esc(s.error)}">⚠ ${esc(s.error)}</span>` : ''}</header>
         ${closed ? '' : `<div class="rows">${s.rows.join('')}</div>${capped}`}
       </section>`
     })
