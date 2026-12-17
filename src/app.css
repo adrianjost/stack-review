@@ -3349,6 +3349,30 @@ a.check-item:hover {
   --alert: #1a7f37;
 }
 
+.ref-title .ref-icon {
+  margin-right: 4px;
+  vertical-align: text-bottom;
+}
+
+.ref-open .ref-icon,
+.ref-issue-open .ref-icon {
+  color: var(--add);
+}
+
+.ref-merged .ref-icon,
+.ref-issue-closed .ref-icon {
+  color: #8250df;
+}
+
+.ref-closed .ref-icon {
+  color: var(--del);
+}
+
+.ref-draft .ref-icon,
+.ref-issue-skip .ref-icon {
+  color: var(--muted);
+}
+
 .markdown-alert-important {
   --alert: #8250df;
 }
@@ -3372,6 +3396,11 @@ a.check-item:hover {
 
   .markdown-alert-important {
     --alert: #ab7df8;
+  }
+
+  .ref-merged .ref-icon,
+  .ref-issue-closed .ref-icon {
+    color: #ab7df8;
   }
 
   .markdown-alert-warning {

@@ -452,6 +452,35 @@ export async function react(subjectId, content, add) {
   return { ok: true }
 }
 
+/** Which state icon GitHub shows next to a referenced PR or issue. */
+export const refIcon = n =>
+  n.__typename === 'PullRequest'
+    ? n.state === 'OPEN' && n.isDraft ? 'draft' : n.state.toLowerCase()
+    : n.state === 'OPEN' ? 'issue-open' : n.stateReason === 'NOT_PLANNED' ? 'issue-skip' : 'issue-closed'
+
+/** Titles and states of PRs and issues that comments link to, keyed `owner/repo#number`; null when GitHub has none to show. */
+export async function loadRefs(refs) {
+  const byRepo = new Map()
+  for (const ref of (Array.isArray(refs) ? refs : []).slice(0, 100)) {
+    const m = String(ref).match(/^([\w.-]+\/[\w.-]+)#(\d{1,7})$/)
+    if (m) byRepo.set(m[1], new Set([...(byRepo.get(m[1]) ?? []), Number(m[2])]))
+  }
+  const found = {}
+  await Promise.all(
+    [...byRepo].map(async ([repo, numbers]) => {
+      const [owner, name] = repo.split('/')
+      const fields = [...numbers].map(n => `n${n}:issueOrPullRequest(number:${n}){__typename ... on PullRequest{title state isDraft} ... on Issue{title state stateReason}}`)
+      // shortcut: a failed lookup (also a network blip) counts as no title until the page asks again, fine while titles are decoration
+      const data = await gql(`query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${fields.join(' ')}}}`, { owner, name }).catch(() => null)
+      for (const n of numbers) {
+        const node = data?.repository?.[`n${n}`]
+        found[`${repo}#${n}`] = node ? { title: node.title, icon: refIcon(node) } : null
+      }
+    }),
+  )
+  return { ok: true, data: found }
+}
+
 export async function setViewed(prId, path, viewed) {
   if (!NODE_ID.test(prId) || typeof path !== 'string' || !path || path.length > 1000) return { ok: false, message: 'Unknown file.' }
   const mutation = viewed ? 'markFileAsViewed' : 'unmarkFileAsViewed'

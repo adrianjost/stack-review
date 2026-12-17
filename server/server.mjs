@@ -356,6 +356,8 @@ async function act(r, body) {
       return repoList('people', repo, () => gh.loadPeople(repo))
     case 'reviewers-set':
       return changes(await gh.setReviewers(repo, number, body.add ?? [], body.remove ?? []))
+    case 'refs-load':
+      return gh.loadRefs(body.refs)
     case 'labels-load':
       return repoList('labels', repo, () => gh.loadLabels(repo))
     case 'ask': {
