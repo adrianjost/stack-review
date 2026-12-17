@@ -166,9 +166,17 @@ function select(branch) {
   versionsOpen = false
   comments = stored(`comments:${branch}`, [])
   restoreDraft()
+  // the PR you left goes at once: its header and description come from the stack, the diff follows from the server
+  current = null
+  files = []
+  pending = new Map()
+  previews = new Map()
+  renderedKey = ''
+  peek = null
   renderStack()
-  loadDiff(true)
   window.scrollTo(0, 0)
+  renderAll()
+  loadDiff(true)
 }
 
 /* parsing */
@@ -1773,7 +1781,9 @@ function renderDiff() {
     ? files.map(fileCard).join('')
     : current?.error
       ? ''
-      : '<div class="empty-state">No changes on this branch.</div>')
+      : current
+        ? '<div class="empty-state">No changes on this branch.</div>'
+        : '<div class="empty-state">Loading the changes…</div>')
 }
 
 function renderAll() {
@@ -2894,7 +2904,7 @@ document.addEventListener('change', event => {
   const t = event.target
   if (t.dataset.versionPick) {
     const n = Number(t.value)
-    const view = versionView ?? { from: prefs.compare === 'trunk' ? -1 : 0, to: current.versions.at(-1)?.number }
+    const view = versionView ?? { from: prefs.compare === 'trunk' ? -1 : 0, to: current?.versions?.at(-1)?.number }
     if (t.dataset.versionPick === 'to') return pickVersions(view.from < 0 && n !== view.to ? 0 : Math.min(view.from, n - 1), n)
     return pickVersions(n, view.to)
   }
