@@ -3043,10 +3043,22 @@ section[data-type='mermaid'] .js-render-enrichment-loader {
 }
 
 /* per PR in the stack: what it wants from you */
+.row-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.row-line .title {
+  flex: 1;
+}
+
 .row .you {
   flex: none;
   font-size: 11px;
   font-weight: 600;
+  line-height: 16px;
 }
 
 .row .you.review {

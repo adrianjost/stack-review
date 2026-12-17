@@ -907,11 +907,12 @@ function renderStack() {
           row.needsRestack ? `<span class="restack" title="Needs a restack: not based on its parent's latest commit">↻</span>` : '',
           row.dirty ? '<span class="restack" title="Uncommitted changes in the working tree">●</span>' : '',
           row.push ? `<span class="restack" title="${PUSH_TIP[row.push]}">${row.push === 'ahead' ? '↑' : '⇅'}</span>` : '',
-          yourStatus(pr),
           stat,
         ].join('')
+        // what the PR wants from you sits at the right of the title, above the size
+        const marks = yourStatus(pr)
         const classes = ['row', row.isTrunk ? 'trunk' : '', row.branch === selected ? 'selected' : ''].join(' ')
-        return `<div class="${classes}" data-branch="${esc(row.branch)}" title="${esc(pr ? `${pr.title}\n${row.branch}` : row.branch)}">${row.lane.replace('>', `><title>${esc(laneTip(row))}</title>`)}<div class="row-text">${name}${meta ? `<div class="row-meta">${meta}</div>` : ''}</div></div>`
+        return `<div class="${classes}" data-branch="${esc(row.branch)}" title="${esc(pr ? `${pr.title}\n${row.branch}` : row.branch)}">${row.lane.replace('>', `><title>${esc(laneTip(row))}</title>`)}<div class="row-text">${marks ? `<div class="row-line">${name}${marks}</div>` : name}${meta ? `<div class="row-meta">${meta}</div>` : ''}</div></div>`
       })
       .join('')
 }
