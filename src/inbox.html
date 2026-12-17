@@ -12,17 +12,18 @@
     <aside id="nav">
       <div class="nav-head"><strong>Inbox</strong><span id="viewer" class="muted"></span></div>
       <div id="nav-list"></div>
-      <button class="btn invisible" data-act="edit-sections">Edit sections</button>
+      <button class="btn invisible" data-act="edit-sections">Edit sections<kbd aria-hidden="true">e</kbd></button>
+      <p class="keys muted"><kbd>j</kbd><kbd>k</kbd> move between PRs<br /><kbd>↵</kbd> open the PR</p>
     </aside>
     <main>
       <header class="inbox-bar">
-        <input id="filter" type="search" placeholder="Filter, or paste a PR link and press Enter  ( / )" autocomplete="off" />
+        <input id="filter" type="search" placeholder="Filter, or paste a PR link and press Enter" autocomplete="off" /><kbd class="keys" aria-hidden="true">/</kbd>
         <select id="repo-filter" aria-label="Repository"></select>
-        <select id="sort" aria-label="Sort pull requests" title="Sort the PRs in every section ( s )"></select>
+        <select id="sort" aria-label="Sort pull requests" title="Sort the PRs in every section"></select><kbd class="keys" aria-hidden="true">s</kbd>
         <span class="spacer"></span>
         <button id="update" class="btn primary" hidden></button>
         <span id="status" class="muted"></span>
-        <button class="btn" data-act="refresh" title="Refresh now ( r )">Refresh</button>
+        <button class="btn" data-act="refresh" title="Refresh now">Refresh<kbd aria-hidden="true">r</kbd></button>
       </header>
       <div id="problem" role="alert" hidden></div>
       <div id="sections"></div>

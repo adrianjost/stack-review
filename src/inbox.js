@@ -369,6 +369,7 @@ document.addEventListener('keydown', event => {
   if (event.key === 'k') moveFocus(-1)
   if (event.key === 'r') api('/api/inbox?force=1&v=-1').then(update, () => {})
   if (event.key === 's') $('#sort').focus()
+  if (event.key === 'e') openEditor()
   if (event.key === 'Enter' && focusKey) visibleRows().find(r => r.dataset.key === focusKey)?.click()
 })
 

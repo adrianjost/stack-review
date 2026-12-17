@@ -38,10 +38,23 @@ async function clone(repo, dir) {
 }
 
 /** Points each ref at its sha, fetching the missing commits in one go. A moved ref gets a reflog entry. */
-export async function syncRefs(dir, wants) {
+async function stale(dir, wants) {
   const valid = wants.filter(w => SHA.test(w.sha))
   const known = await Promise.all(valid.map(w => git(dir, ['rev-parse', '--verify', '--quiet', `${w.ref}^{commit}`])))
-  const moved = valid.filter((w, i) => known[i].stdout.trim() !== w.sha)
+  return { valid, known, moved: valid.filter((w, i) => known[i].stdout.trim() !== w.sha) }
+}
+
+// one sync at a time per clone, as two moving the same ref at once would log one push as two versions; refs already in place never wait
+const syncs = new Map()
+export async function syncRefs(dir, wants) {
+  if (!(await stale(dir, wants)).moved.length) return
+  const next = (syncs.get(dir) ?? Promise.resolve()).then(() => syncNow(dir, wants))
+  syncs.set(dir, next.catch(() => {}))
+  return next
+}
+
+async function syncNow(dir, wants) {
+  const { valid, known, moved } = await stale(dir, wants)
   if (!moved.length) return
   const present = await Promise.all(moved.map(w => git(dir, ['cat-file', '-e', `${w.sha}^{commit}`])))
   const missing = [...new Set(moved.filter((_, i) => present[i].code !== 0).map(w => w.sha))]

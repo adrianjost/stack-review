@@ -129,7 +129,7 @@ export async function openPrs(repo) {
   // shortcut: stops at 1000 open PRs; page further if a repo has more
   for (let page = 0; page < 10; page++) {
     const data = await gql(
-      'query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{number headRefName baseRefName isCrossRepository}}}}',
+      'query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{number title isDraft additions deletions headRefName headRefOid baseRefName isCrossRepository author{login}}}}}',
       { ...splitRepo(repo), after },
     )
     const prs = data.repository.pullRequests

@@ -360,3 +360,22 @@ body.inbox-page {
 .stack-head .pr-time {
   margin-left: auto;
 }
+
+.keys {
+  font-size: 12px;
+  line-height: 22px;
+}
+
+.keys kbd {
+  margin: 0 2px 0 0;
+}
+
+#nav > .keys {
+  margin: 12px 0 0 8px;
+}
+
+/* sits against the field or menu it focuses */
+kbd.keys {
+  margin-left: -4px;
+  color: var(--muted);
+}

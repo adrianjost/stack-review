@@ -41,8 +41,9 @@ export function stackPosition(prs, number) {
     seen.add(at.number)
     layer++
   }
-  // root: the stack's lowest PR, which the inbox groups by
-  return { layer, size, root: root.number }
+  // root: the stack's lowest PR, which the inbox groups by; order: bottom-up as the review sidebar draws it, each branch of a tree in one run
+  const rows = layoutStack(prs, number).rows.filter(r => r.pr)
+  return { layer, size, root: root.number, order: rows.length - 1 - rows.findIndex(r => r.pr === pr) }
 }
 
 /**

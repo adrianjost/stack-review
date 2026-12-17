@@ -10,7 +10,7 @@ export function blockValue(block, value, dir, total = false) {
 }
 
 /**
- * A section's PRs as blocks: a stack's PRs together, lowest layer first, a PR outside a stack alone.
+ * A section's PRs as blocks: a stack's PRs together bottom-up (a tree branch by branch), a PR outside a stack alone.
  * Blocks sort by blockValue; without a value each stays where its first PR was.
  */
 export function stackBlocks(items, value, dir, total = false) {
@@ -20,7 +20,7 @@ export function stackBlocks(items, value, dir, total = false) {
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key).push(item)
   }
-  const blocks = [...groups.values()].map(block => block.sort((a, b) => (a.stack?.layer ?? 0) - (b.stack?.layer ?? 0)))
+  const blocks = [...groups.values()].map(block => block.sort((a, b) => (a.stack?.order ?? a.stack?.layer ?? 0) - (b.stack?.order ?? b.stack?.layer ?? 0)))
   if (!value) return blocks
   // blocks without a value (no pending review request) go last whichever way
   return blocks

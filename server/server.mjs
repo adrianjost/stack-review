@@ -98,7 +98,8 @@ function refresh(r) {
     let data
     let ok = true
     try {
-      data = await r.build(note => publish(r, { ...r.data, preparing: note }, false), r.data)
+      // partial: a first part to show while the rest still loads
+      data = await r.build(note => publish(r, { ...r.data, preparing: note }, false), r.data, part => publish(r, part, false))
     } catch (error) {
       const problem = await gh.checkTools()
       data = { ...r.data, preparing: undefined, error: problem?.message ?? String(error.message ?? error), fix: problem?.fix }
@@ -205,44 +206,53 @@ async function prefetch(items) {
 
 /* one stack */
 
-const stack = (repo, number) => resource(`stack:${repo}#${number}`, (note, shown) => buildStack(repo, number, note, shown), 30_000)
+const stack = (repo, number) => resource(`stack:${repo}#${number}`, (note, shown, partial) => buildStack(repo, number, note, shown, partial), 30_000)
 
 function contextOf(r) {
   const [, repo] = r.key.match(/^stack:(.+)#\d+$/) ?? []
   return r.data?.rows?.length ? { dir: join(CACHE, 'repos', `${repo}.git`), rows: r.data.rows, trunk: r.data.trunk } : undefined
 }
 
-async function buildStack(repo, number, note, shown) {
-  // step by step only while the page has nothing to show: refreshes of a shown PR stay quiet
-  const progress = shown?.rows?.length ? () => {} : note
-  progress(`Listing the open PRs of ${repo}…`)
-  let list = await openPrs(repo, 20_000)
-  if (!list.some(p => p.number === number)) {
-    // merged or closed: shown with whatever open PRs still sit on it
-    const { prs } = await gh.stackPrs(repo, [number])
-    if (!prs[0]) throw new Error(`PR #${number} was not found in ${repo}.`)
-    list = [...list, prs[0]]
-  }
-  const layout = layoutStack(list, number)
-  const numbers = layout.rows.filter(r => r.pr).map(r => r.pr.number)
-  const loading = done => (numbers.length > 1 ? `Loading the ${numbers.length} PRs of this stack from GitHub: ${done} done…` : 'Loading this PR from GitHub…')
-  progress(loading(0))
-  const { viewer, prs, merge } = await stackDetails(repo, numbers, done => progress(loading(done)))
-  const details = new Map(prs.map(pr => [pr.number, pr]))
-  const branchOf = pr => (pr.isCrossRepository ? `${pr.headRepositoryOwner?.login ?? 'fork'}:${pr.headRefName}` : pr.headRefName)
-  const root = details.get(layout.rows.at(-2).pr.number)
+const branchOf = pr => (pr.isCrossRepository ? `${pr.headRepositoryOwner?.login ?? 'fork'}:${pr.headRefName}` : pr.headRefName)
+
+/** The sidebar's rows; a PR without details yet stands in with what the open-PR list knows, marked partial. */
+function stackRows(repo, number, layout, details, list = []) {
   const trunkRef = `refs/heads/${layout.trunk}`
-  if (!isCloned(repo)) note(`Setting up a local copy of ${repo}. This happens once per repository and takes a moment.`)
-  const dir = await repoDir(repo)
-  progress('Fetching the commits of this stack…')
-  await syncRefs(dir, [
-    ...prs.map(pr => ({ ref: `refs/pull/${pr.number}/head`, sha: pr.headRefOid })),
-    // the trunk's live tip, as GitHub diffs: baseRefOid is per PR and often days old, and one stale value moved the shared trunk back under other stacks
-    ...(root ? [{ ref: trunkRef, sha: root.baseRef?.target?.oid ?? root.baseRefOid }] : []),
-  ])
-  const rows = layout.rows.flatMap(({ pr: found, parent, lane, trunk }) => {
+  return layout.rows.flatMap(({ pr: found, parent, lane, trunk }) => {
     if (!found) return [{ branch: trunk, ref: trunkRef, isTrunk: true, lane: laneSvg(lane, layout.columns) }]
     const pr = details.get(found.number)
+    const lite = !pr && list.find(p => p.number === found.number)
+    if (lite)
+      return {
+        branch: branchOf(lite),
+        parent,
+        ref: `refs/pull/${lite.number}/head`,
+        isTrunk: false,
+        isCurrent: false,
+        lane: laneSvg(lane, layout.columns, prColor({ state: 'OPEN', isDraft: lite.isDraft })),
+        diff: { added: lite.additions, removed: lite.deletions },
+        pr: {
+          partial: true,
+          number: lite.number,
+          title: lite.title,
+          url: `https://github.com/${repo}/pull/${lite.number}`,
+          graphiteUrl: `https://app.graphite.com/github/pr/${repo}/${lite.number}`,
+          state: 'OPEN',
+          isDraft: lite.isDraft,
+          head: lite.headRefOid,
+          author: lite.author?.login,
+          reviewDecision: '',
+          labels: [],
+          reviewers: [],
+          body: '',
+          bodyHtml: '',
+          threads: [],
+          timeline: [],
+          checks: [],
+          viewed: [],
+          can: {},
+        },
+      }
     if (!pr) return []
     return {
       branch: branchOf(pr),
@@ -274,7 +284,60 @@ async function buildStack(repo, number, note, shown) {
       },
     }
   })
-  return { repo, number, viewer, trunk: layout.trunk, merge, generated: GENERATED.source, rows, at: Date.now() }
+}
+
+async function buildStack(repo, number, note, shown, partial) {
+  // step by step only while the page has nothing to show: refreshes of a shown PR stay quiet
+  let progress = shown?.rows?.length ? () => {} : note
+  progress(`Loading #${number} from GitHub…`)
+  // first visit: the PR you opened shows once its own details and commits are here; the open-PR list and the rest of its stack follow behind it
+  const first = shown?.rows?.length ? null : stackDetails(repo, [number]).catch(() => null)
+  const listing = openPrs(repo, 20_000)
+  // awaited below; this only keeps a failure while the first part loads from crashing the server
+  listing.catch(() => {})
+  const viewed = (await first)?.prs[0]
+  if (viewed) {
+    // the last known list places it in its stack, however old; without one it shows alone on its base branch
+    const known = (openLists.get(repo)?.list ?? []).filter(p => p.number !== number)
+    const early = layoutStack([...known, viewed], number)
+    const rows = stackRows(repo, number, early, new Map([[number, viewed]]), known)
+    const at = rows.find(r => r.isCurrent)
+    const below = rows.find(r => r.branch === at.parent)
+    if (!isCloned(repo)) note(`Setting up a local copy of ${repo}. This happens once per repository and takes a moment.`)
+    // the base branch's live tip, as GitHub diffs
+    await syncRefs(await repoDir(repo), [{ ref: at.ref, sha: viewed.headRefOid }, ...(below ? [{ ref: below.ref, sha: viewed.baseRef?.target?.oid ?? viewed.baseRefOid }] : [])])
+    const { viewer, merge } = await first
+    partial({ repo, number, viewer, trunk: early.trunk, merge, generated: GENERATED.source, rows, at: Date.now() })
+    progress = () => {}
+  }
+  const shownEarly = viewed && (await first)
+  let list = await listing
+  if (!list.some(p => p.number === number)) {
+    // merged or closed: shown with whatever open PRs still sit on it
+    const { prs } = (await first) ?? (await stackDetails(repo, [number]))
+    if (!prs[0]) throw new Error(`PR #${number} was not found in ${repo}.`)
+    list = [...list, prs[0]]
+  }
+  const layout = layoutStack(list, number)
+  const numbers = layout.rows.filter(r => r.pr).map(r => r.pr.number)
+  // the whole stack is drawn once the list is here; its other PRs fill in when their details follow
+  if (shownEarly && numbers.length > 1)
+    partial({ repo, number, viewer: shownEarly.viewer, trunk: layout.trunk, merge: shownEarly.merge, generated: GENERATED.source, rows: stackRows(repo, number, layout, new Map([[number, viewed]]), list), at: Date.now() })
+  const loading = done => (numbers.length > 1 ? `Loading the ${numbers.length} PRs of this stack from GitHub: ${done} done…` : 'Loading this PR from GitHub…')
+  progress(loading(0))
+  const { viewer, prs, merge } = await stackDetails(repo, numbers, done => progress(loading(done)))
+  const details = new Map(prs.map(pr => [pr.number, pr]))
+  const root = details.get(layout.rows.at(-2).pr.number)
+  const trunkRef = `refs/heads/${layout.trunk}`
+  if (!isCloned(repo)) note(`Setting up a local copy of ${repo}. This happens once per repository and takes a moment.`)
+  const dir = await repoDir(repo)
+  progress('Fetching the commits of this stack…')
+  await syncRefs(dir, [
+    ...prs.map(pr => ({ ref: `refs/pull/${pr.number}/head`, sha: pr.headRefOid })),
+    // the trunk's live tip, as GitHub diffs: baseRefOid is per PR and often days old, and one stale value moved the shared trunk back under other stacks
+    ...(root ? [{ ref: trunkRef, sha: root.baseRef?.target?.oid ?? root.baseRefOid }] : []),
+  ])
+  return { repo, number, viewer, trunk: layout.trunk, merge, generated: GENERATED.source, rows: stackRows(repo, number, layout, details), at: Date.now() }
 }
 
 /* actions from the review page */
@@ -621,7 +684,13 @@ const server = http.createServer(async (req, res) => {
     }
     const ctx = contextOf(r)
     if (!ctx) return send(res, 200, { error: 'Still loading this stack.' })
-    if (url.pathname === '/diff') return send(res, 200, await diffFor(ctx, q))
+    if (url.pathname === '/diff') {
+      // a PR picked while its stack still loads fetches its own commits, and only those
+      const row = ctx.rows.find(x => x.branch === q.get('branch'))
+      const parent = ctx.rows.find(x => x.branch === row?.parent)
+      await syncRefs(ctx.dir, [row, parent].filter(x => x?.pr?.head).map(x => ({ ref: x.ref, sha: x.pr.head })))
+      return send(res, 200, await diffFor(ctx, q))
+    }
     if (url.pathname === '/interdiff') return send(res, 200, await interdiffFor(ctx, q))
     if (url.pathname === '/changes') return send(res, 200, await changesFor(ctx, q))
     if (url.pathname === '/file') return send(res, 200, await fileFor(ctx, q))

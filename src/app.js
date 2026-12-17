@@ -918,7 +918,7 @@ function fileCard(file) {
   const count = comments.filter(c => c.path === file.path).length
   const openThreadCount = threadList().filter(t => t.path === file.path && !t.resolved).length
   const side = isHalf(file) ? (file.status === 'added' ? ' half new-side' : ' half old-side') : ''
-  return `<section class="file${closed ? ' collapsed' : ''}${side}" data-file="${esc(file.path)}">
+  return `<section class="file${closed ? ' collapsed' : ''}${side}${file.path === fileInView ? ' in-view' : ''}" data-file="${esc(file.path)}">
     <div class="file-head">
       <button class="btn icon invisible" data-collapse="${esc(file.path)}" title="${closed ? 'Expand' : 'Collapse'} file">${ICONS.chevron}</button>
       <span class="path" title="${esc(file.path)}">${name}</span>
@@ -931,7 +931,7 @@ function fileCard(file) {
       ${openThreadCount ? `<span class="badge gh" title="Unresolved GitHub review threads">${openThreadCount} open thread${openThreadCount === 1 ? '' : 's'}</span>` : ''}
       ${count ? `<span class="badge pending">${count} comment${count === 1 ? '' : 's'}</span>` : ''}
       <button class="btn icon invisible" data-file-comment="${esc(file.path)}" title="Comment on this file">${ICONS.comment}</button>
-      <label class="viewed-toggle"><input type="checkbox" data-viewed="${esc(file.path)}" ${viewed ? 'checked' : ''}>Viewed</label>
+      <label class="viewed-toggle"><input type="checkbox" data-viewed="${esc(file.path)}" ${viewed ? 'checked' : ''}>Viewed${kbd('v')}</label>
     </div>
     ${closed ? '' : fileOverlay(file.path)}
     <div class="file-body">${closed ? '' : fileBody(file)}</div>
@@ -1394,6 +1394,7 @@ function renderDescriptionBody() {
   section.hidden = !pr && !showDraft && !compare
   const editingPr = !!pr && editing?.id === `pr:${pr.number}`
   section.querySelector('[data-pr-act="pr-edit"]').hidden = !pr?.can?.update || editingPr
+  section.querySelector('[data-act="describe"]').hidden = !!pr?.partial
   section.classList.toggle('editing', editingPr)
   if (editingPr) {
     descriptionHtml = null
@@ -1407,7 +1408,7 @@ function renderDescriptionBody() {
     descriptionHtml = null
     return
   }
-  const key = `${pr ? 'html' : 'text'}:${body}:${compare ? JSON.stringify(draft) : ''}`
+  const key = `${pr?.partial ? 'partial' : pr ? 'html' : 'text'}:${body}:${compare ? JSON.stringify(draft) : ''}`
   if (key !== descriptionHtml) {
     descriptionHtml = key
     const target = section.querySelector('.description-body')
@@ -1417,6 +1418,9 @@ function renderDescriptionBody() {
         <div><div class="compare-head">Commit message</div><div class="commit-title">${wordsHtml(pr.title, draft.title)}</div>${
           draft.body ? `<div class="commit-body">${changedHtml(comparable(pr.body), comparable(draft.body))}</div>` : '<p class="muted">The commit message has no body.</p>'
         }</div></div>`
+    } else if (pr?.partial) {
+      // the rest of the stack is still loading behind the PR you opened
+      target.innerHTML = '<p class="muted">Loading this PR from GitHub…</p>'
     } else if (pr) {
       target.innerHTML = body ? cleanHtml(body) : '<p class="muted">No description provided.</p>'
     } else {
@@ -1514,6 +1518,7 @@ function labelInk(color) {
 
 function prInfo(pr) {
   const status = pr.state === 'MERGED' ? 'merged' : pr.state === 'CLOSED' ? 'closed' : pr.isDraft ? 'draft' : 'open'
+  if (pr.partial) return `<div class="pr-info"><span class="state ${status}">${status[0].toUpperCase()}${status.slice(1)}</span></div>`
   return `<div class="pr-info">
     <span class="state ${status}">${status[0].toUpperCase()}${status.slice(1)}</span>
     ${mergeButton(pr)}
@@ -1640,14 +1645,14 @@ function renderHeader() {
       ${versionPicker()}
       <label class="switch"><input type="checkbox" data-toggle="whitespace" ${prefs.whitespace ? '' : 'checked'}>Hide whitespace</label>
       <span class="spacer"></span>
-      <button class="btn icon" data-nav="-1" ${index >= order.length - 1 ? 'disabled' : ''} title="Parent branch ( [ )">${ICONS.downArrow}</button>
-      <button class="btn icon" data-nav="1" ${index <= 0 ? 'disabled' : ''} title="Child branch ( ] )">${ICONS.up}</button>
+      <button class="btn icon" data-nav="-1" ${index >= order.length - 1 ? 'disabled' : ''} title="Parent branch">${ICONS.downArrow}${kbd('[')}</button>
+      <button class="btn icon" data-nav="1" ${index <= 0 ? 'disabled' : ''} title="Child branch">${ICONS.up}${kbd(']')}</button>
       <button class="btn" data-act="collapse-all">${allClosed ? 'Expand all' : 'Collapse all'}</button>
-      <button class="btn" data-act="ai" title="Ask Claude Code about this PR">Ask Claude</button>
-      <button class="btn" data-act="comments" title="All comments">Comments</button>
-      <button class="btn primary" data-act="review">Review${pendingCount() ? ` <span class="count">${pendingCount()}</span>` : ''}</button>
+      <button class="btn" data-act="ai" title="Ask Claude Code about this PR">Ask Claude${kbd('a')}</button>
+      <button class="btn" data-act="comments" title="All comments">Comments${kbd('c')}</button>
+      <button class="btn primary" data-act="review" ${pr?.partial ? 'disabled title="Loading this PR from GitHub…"' : ''}>Review${pendingCount() ? ` <span class="count">${pendingCount()}</span>` : ''}${kbd('r')}</button>
     </div>`
-  $('#pr-details').innerHTML = pr ? prDetails(pr) : ''
+  $('#pr-details').innerHTML = pr && !pr.partial ? prDetails(pr) : ''
   showBusy()
   paintLabels()
   document.documentElement.style.setProperty('--header-height', `${$('#header').offsetHeight}px`)
@@ -2211,7 +2216,10 @@ function setPref(key, value) {
 }
 
 let fileInView
+// j and k scroll to a file and mark it; the scroll they cause keeps that mark
+let keyedScroll = false
 function markFileInView() {
+  if (keyedScroll) return (keyedScroll = false)
   const mid = window.innerHeight / 2
   const card = [...document.querySelectorAll('#diff .file')].find(c => {
     const r = c.getBoundingClientRect()
@@ -2227,6 +2235,17 @@ function markFile(path) {
     item.classList.toggle('in-view', on)
     if (on) item.scrollIntoView({ block: 'nearest' })
   }
+  for (const card of document.querySelectorAll('#diff .file')) card.classList.toggle('in-view', card.dataset.file === path)
+}
+
+function stepFile(step) {
+  const cards = [...document.querySelectorAll('#diff .file')]
+  const at = cards.findIndex(c => c.dataset.file === fileInView)
+  const next = cards[at < 0 ? (step > 0 ? 0 : cards.length - 1) : at + step]
+  if (!next) return
+  keyedScroll = true
+  scrollToFile(next.dataset.file)
+  markFile(next.dataset.file)
 }
 let inViewFrame
 window.addEventListener('scroll', () => (inViewFrame ??= requestAnimationFrame(() => ((inViewFrame = undefined), markFileInView()))), { passive: true })
@@ -2821,7 +2840,11 @@ document.addEventListener('keydown', event => {
       event.preventDefault()
       sendQuestion()
     }
-    if (event.key === 'Escape') $('#ai-panel').hidden = true
+    if (event.key === 'Escape') {
+      $('#ai-panel').hidden = true
+      // the shortcuts work again once the closed panel's field lets go
+      event.target.blur()
+    }
     return
   }
   if (event.key === 'Enter' && event.shiftKey && (event.metaKey || event.ctrlKey) && event.target.closest('.composer textarea')) {
@@ -2861,15 +2884,32 @@ document.addEventListener('keydown', event => {
   }
   if (event.target.closest('textarea, input')) {
     if (event.target.id === 'summary' && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) sendReview()
-    if (event.key === 'Escape') $('#submit').hidden = true
+    if (event.key === 'Escape' && !$('#submit').hidden) {
+      $('#submit').hidden = true
+      event.target.blur()
+    }
     return
   }
   if (event.key === 'Escape') {
     $('#submit').hidden = true
+    $('#comments-panel').hidden = true
     closePicker()
   }
+  if (event.metaKey || event.ctrlKey || event.altKey) return
   if (event.key === '[') navigate(-1)
   if (event.key === ']') navigate(1)
+  if (event.key === 'j' || event.key === 'k') stepFile(event.key === 'j' ? 1 : -1)
+  if (event.key === 'v' && fileInView) {
+    const box = document.querySelector(`[data-viewed="${CSS.escape(fileInView)}"]`)
+    box?.click()
+    if (box?.checked) stepFile(1)
+  }
+  const button = { a: 'ai', c: 'comments', r: 'review' }[event.key]
+  if (button) {
+    event.preventDefault()
+    document.querySelector(`#header [data-act="${button}"]`)?.click()
+  }
+  if (event.key === 'u') location.href = $('#back').href
 })
 
 document.addEventListener('input', event => {
@@ -3368,7 +3408,7 @@ function timelineItem(c) {
 function renderTimeline() {
   const section = $('#timeline')
   const pr = selectedRow()?.pr
-  section.hidden = !pr
+  section.hidden = !pr || !!pr.partial
   // re-rendering under the caret would lose it; the next render picks the change up
   if (!pr || typingIn(section)) return
   const items = pr.timeline ?? []
