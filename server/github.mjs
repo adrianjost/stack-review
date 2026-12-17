@@ -161,7 +161,7 @@ const COMMENT_FIELDS = 'id createdAt url body bodyHTML viewerCanUpdate viewerCan
 
 // isRequired needs the PR's number, so the fields are built per PR
 const stackFields = n =>
-  'id number title url state isDraft headRefName headRefOid baseRefName baseRefOid isCrossRepository headRepositoryOwner{login} viewerDidAuthor ' +
+  'id number title url state isDraft headRefName headRefOid baseRefName baseRefOid baseRef{target{oid}} isCrossRepository headRepositoryOwner{login} viewerDidAuthor ' +
   'viewerCanUpdate viewerCanClose viewerCanReopen viewerCanUpdateBranch viewerCanMergeAsAdmin viewerCanEnableAutoMerge viewerCanDisableAutoMerge ' +
   'mergeable mergeStateStatus isMergeQueueEnabled isInMergeQueue mergeQueueEntry{position} autoMergeRequest{mergeMethod enabledBy{login}} stack{size} ' +
   // shortcut: viewed marks sync for the first 100 files only, page through files when PRs get bigger

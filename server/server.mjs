@@ -212,7 +212,8 @@ async function buildStack(repo, number, note, shown) {
   progress('Fetching the commits of this stack…')
   await syncRefs(dir, [
     ...prs.map(pr => ({ ref: `refs/pull/${pr.number}/head`, sha: pr.headRefOid })),
-    ...(root ? [{ ref: trunkRef, sha: root.baseRefOid }] : []),
+    // the trunk's live tip, as GitHub diffs: baseRefOid is per PR and often days old, and one stale value moved the shared trunk back under other stacks
+    ...(root ? [{ ref: trunkRef, sha: root.baseRef?.target?.oid ?? root.baseRefOid }] : []),
   ])
   const rows = layout.rows.flatMap(({ pr: found, parent, lane, trunk }) => {
     if (!found) return [{ branch: trunk, ref: trunkRef, isTrunk: true, lane: laneSvg(lane, layout.columns) }]
