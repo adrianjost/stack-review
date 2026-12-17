@@ -145,12 +145,15 @@ const inbox = resource('inbox', buildInbox, 60_000)
 
 async function buildInbox() {
   const { viewer, sections } = await gh.searchSections(config.sections)
+  // a section that failed (often a network blip after the Mac wakes) keeps its last known PRs under the warning
+  const before = new Map((inbox.data?.sections ?? []).map(s => [s.query, s]))
+  for (const s of sections) if (s.error && before.has(s.query)) Object.assign(s, { items: before.get(s.query).items, count: before.get(s.query).count })
   const repos = [...new Set(sections.flatMap(s => s.items.map(i => i.repo)))]
   const lists = new Map(await Promise.all(repos.map(async repo => [repo, await openPrs(repo, 60_000).catch(() => [])])))
   for (const item of sections.flatMap(s => s.items)) item.stack = stackPosition(lists.get(item.repo) ?? [], item.number)
   const activity = await gh.activity().catch(error => ({ error: error.message }))
   prefetch(sections.filter(s => s.prefetch).flatMap(s => s.items))
-  return { viewer, sections, activity: Array.isArray(activity) ? activity : [], activityError: activity.error, at: Date.now() }
+  return { viewer: viewer ?? inbox.data?.viewer, sections, activity: Array.isArray(activity) ? activity : (inbox.data?.activity ?? []), activityError: activity.error, at: Date.now() }
 }
 
 // opening a PR from the inbox should find its stack, refs and blobs already local
