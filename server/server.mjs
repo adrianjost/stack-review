@@ -10,6 +10,7 @@ import { applyRecent } from './recent.mjs'
 import { askClaude, checkout, claudeState, commentsForPrompt, diffForPrompt, inLane, installClaude, parseNotes, signIn } from './ai.mjs'
 import { cleanUp } from './cleanup.mjs'
 import { definitionFor, openInEditor } from './definition.mjs'
+import { stackName } from './names.mjs'
 import { changesFor, commentableLines, diffFor, fileFor, interdiffFor, isCloned, repoDir, syncRefs } from './git.mjs'
 import * as gh from './github.mjs'
 import { APP, CACHE } from './github.mjs'
@@ -665,6 +666,11 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/update') {
       const status = await checkForUpdate(url.searchParams.has('force')).catch(error => ({ current: VERSION, error: String(error.message ?? error) }))
       return send(res, 200, status)
+    }
+    if (url.pathname === '/api/stack-name' && req.method === 'POST') {
+      const { titles } = await readBody(req, 64 * 1024)
+      if (!Array.isArray(titles) || titles.length < 2 || titles.length > 40 || !titles.every(t => typeof t === 'string' && t.length <= 300)) return send(res, 400, { error: 'bad titles' })
+      return send(res, 200, { name: await stackName(titles) })
     }
     if (url.pathname === '/api/notification-read' && req.method === 'POST') {
       const { id } = await readBody(req, 1024)

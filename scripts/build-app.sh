@@ -12,6 +12,8 @@ node scripts/build.mjs
 
 # shortcut: Apple silicon only, add an x86_64 slice and lipo if an Intel Mac needs it
 swiftc -swift-version 5 -O -target arm64-apple-macos13 -o "$APP/Contents/MacOS/Stack Review" macos/main.swift
+# stack names from Apple's on-device model need the macOS 26 SDK; without it, stacks keep the name "Stack"
+swiftc -swift-version 5 -O -target arm64-apple-macos26 -o "$APP/Contents/MacOS/stack-namer" macos/stack-namer.swift || echo "Skipped stack-namer: needs the macOS 26 SDK"
 
 if [ ! -f macos/AppIcon.icns ]; then
   ICONSET=build/AppIcon.iconset

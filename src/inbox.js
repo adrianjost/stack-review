@@ -122,6 +122,27 @@ function matches(item) {
   return !query || [item.title, item.author, item.headRefName, `#${item.number}`].some(text => (text ?? '').toLowerCase().includes(query))
 }
 
+// names Apple's on-device model gave stacks whose titles share no topic, by their titles; '' when it gave none
+const stackNames = new Map()
+let namesDue = false
+
+function modelName(titles) {
+  const key = titles.join('\n')
+  if (!stackNames.has(key)) {
+    stackNames.set(key, '')
+    post('/api/stack-name', { titles })
+      .then(r => {
+        if (!r?.name) return
+        stackNames.set(key, r.name)
+        if (namesDue) return
+        namesDue = true
+        setTimeout(() => ((namesDue = false), render()), 50)
+      })
+      .catch(() => {})
+  }
+  return stackNames.get(key)
+}
+
 function blockHtml(block) {
   if (block.length < 2) return prRow(block[0])
   const [first] = block
@@ -131,6 +152,13 @@ function blockHtml(block) {
   const at = label && blockValue(block, value, dir)
   const authors = [...new Map(block.map(i => [i.author, i.avatar])).entries()]
   const who = authors.length === 1 ? authors[0][0] : `${authors.length} people`
+  const topic = prefix.replace(/[\s:|/–—-]+$/, '')
+  const suggested = !topic && modelName(block.map(i => i.title))
+  const name = topic
+    ? esc(topic)
+    : suggested
+      ? `<span title="Named on this Mac by Apple Intelligence from the PR titles">${esc(suggested)}</span>`
+      : 'Stack'
   // collapsed per stack (its lowest PR), so it stays collapsed as PRs are added on top
   const key = `stack:${first.repo}#${first.stack.root}`
   const closed = collapsed.has(key)
@@ -140,7 +168,7 @@ function blockHtml(block) {
       <button type="button" class="stack-toggle" data-toggle="${esc(key)}" aria-expanded="${!closed}" title="${closed ? 'Show' : 'Hide'} this stack's PRs"><span class="chevron-icon">›</span></button>
       <a class="stack-link" href="${esc(reviewUrl(first.repo, first.number))}" title="Open the lowest of these PRs">
         <span class="avatars" title="${esc(authors.map(([name]) => name).join(', '))}">${authors.map(([, url]) => avatar(url)).join('')}</span>
-        <span class="pr-main"><span class="pr-title"><span class="stack-icon">≡</span>${esc(prefix.replace(/[\s:|/–—-]+$/, '') || 'Stack')}</span>
+        <span class="pr-main"><span class="pr-title"><span class="stack-icon">≡</span>${name}</span>
           <span class="pr-meta muted">${esc(who)} · ${esc(first.repo)} · ${block.length} of its ${first.stack.size} PRs${updated ? ` · <span class="updated">${updated} updated</span>` : ''}</span></span>
         ${at ? `<span class="pr-time muted" title="${esc(`${label} ${new Date(at).toLocaleString()}`)}">${ago(Date.parse(at))}</span>` : '<span></span>'}
       </a>
