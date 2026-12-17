@@ -2349,8 +2349,8 @@ a.badge.gh:hover {
 
 body.conversations-view #header,
 body.conversations-view #description,
-body.conversations-view #pr-details,
-body.commit-view #pr-details,
+body.conversations-view .pr-side,
+body.commit-view .pr-side,
 body.conversations-view #overall-review,
 body.conversations-view #notice,
 body.conversations-view #diff,
@@ -3063,13 +3063,21 @@ a.check-item:hover {
   max-width: none;
 }
 
-/* author, reviewers and labels sit at the right edge, next to the width-capped description */
+/* the reading column, centered in wide windows: the description with author, reviewers, labels and checks beside it,
+   the conversation under the description; the header and the diff keep the whole width */
 #overview {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 0 24px;
+  max-width: 1224px;
+  margin-inline: auto;
+}
+
+#timeline,
+#overall-review {
+  margin-left: max(0px, (100% - 1224px) / 2);
 }
 
 #overview > #description {
@@ -3082,10 +3090,23 @@ a.check-item:hover {
   max-width: none;
 }
 
-#pr-details {
+.pr-side {
   flex: 0 0 280px;
   margin-top: 4px;
   font-size: 13px;
+}
+
+/* checks: a section like Labels above them, with the sidebar's rows */
+.pr-side:has(#checks-section:not([hidden])) .detail:last-child {
+  border-bottom: 1px solid var(--border-muted);
+}
+
+#checks-section .side-head {
+  padding: 0 0 6px;
+}
+
+#checks {
+  margin-inline: -8px;
 }
 
 #pr-details:empty {

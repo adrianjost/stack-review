@@ -21,10 +21,6 @@
         </div>
         <div id="stack"></div>
       </section>
-      <section id="checks-section" hidden>
-        <div class="side-head"><span>Checks</span><span id="checks-summary" class="muted"></span></div>
-        <div id="checks"></div>
-      </section>
       <section id="files-section" hidden>
         <div class="side-head"><span>Files</span><span id="files-progress" class="muted"></span></div>
         <div id="files"></div>
@@ -52,7 +48,13 @@
         </div>
         <div class="description-threads"></div>
       </section>
-      <aside id="pr-details" aria-label="Pull request details"></aside>
+      <div class="pr-side">
+        <aside id="pr-details" aria-label="Pull request details"></aside>
+        <section id="checks-section" aria-label="Checks" hidden>
+          <div class="side-head"><span>Checks</span><span id="checks-summary" class="muted"></span></div>
+          <div id="checks"></div>
+        </section>
+      </div>
       </div>
       <section id="timeline" hidden></section>
       <section id="overall-review" hidden></section>
