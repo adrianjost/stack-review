@@ -1249,6 +1249,18 @@ function labelInk(color) {
 
 function prInfo(pr) {
   const status = pr.state === 'MERGED' ? 'merged' : pr.state === 'CLOSED' ? 'closed' : pr.isDraft ? 'draft' : 'open'
+  return `<div class="pr-info">
+    <span class="state ${status}">${status[0].toUpperCase()}${status.slice(1)}</span>
+    ${mergeButton(pr)}
+    ${
+      pr.state === 'OPEN'
+        ? `<button class="btn" data-act="pr-ready" data-number="${pr.number}" data-ready="${pr.isDraft}">${pr.isDraft ? 'Ready for review' : 'Convert to draft'}</button>`
+        : ''
+    }
+  </div>`
+}
+
+function prDetails(pr) {
   const reviewers = (pr.reviewers ?? [])
     .map(r => {
       const [kind, label, mark] = REVIEW_STATES[r.state] ?? REVIEW_STATES.REQUESTED
@@ -1265,26 +1277,11 @@ function prInfo(pr) {
       return `<span class="label" data-color="${color}" title="${esc(l.description ?? l.name)}">${esc(l.name)}</span>`
     })
     .join('')
-  return `<div class="pr-info">
-    <span class="state ${status}">${status[0].toUpperCase()}${status.slice(1)}</span>
-    ${mergeButton(pr)}
-    ${
-      pr.state === 'OPEN'
-        ? `<button class="btn" data-act="pr-ready" data-number="${pr.number}" data-ready="${pr.isDraft}">${pr.isDraft ? 'Ready for review' : 'Convert to draft'}</button>`
-        : ''
-    }
-    ${pr.author ? `<span class="author"><span class="muted">Author</span>${esc(pr.author)}</span>` : ''}
-    <span class="reviewers"><span class="muted">${reviewers ? 'Reviewers' : 'No reviewers'}</span>${reviewers}${
-      pr.state === 'OPEN'
-        ? `<button class="btn small" data-act="reviewers" data-number="${pr.number}">${reviewers ? 'Edit reviewers' : '+ Request reviewers'}</button>`
-        : ''
-    }</span>
-    ${
-      labels || pr.state === 'OPEN'
-        ? `<span class="labels">${labels}${pr.state === 'OPEN' ? `<button class="btn small" data-act="labels" data-number="${pr.number}">${labels ? 'Edit labels' : '+ Add labels'}</button>` : ''}</span>`
-        : ''
-    }
-  </div>`
+  const edit = (act, label, title) =>
+    pr.state === 'OPEN' ? `<button class="btn small invisible" data-act="${act}" data-number="${pr.number}" title="${title}">${label}</button>` : ''
+  return `<div class="detail"><h3>Author</h3><div class="list">${esc(pr.author ?? 'ghost')}</div></div>
+    <div class="detail"><h3>Reviewers${edit('reviewers', reviewers ? 'Edit' : 'Request', 'Request or remove reviewers')}</h3><div class="list">${reviewers || '<span class="muted">None yet</span>'}</div></div>
+    <div class="detail"><h3>Labels${edit('labels', labels ? 'Edit' : 'Add', 'Add or remove labels')}</h3><div class="list">${labels || '<span class="muted">None</span>'}</div></div>`
 }
 
 function paintLabels() {
@@ -1384,6 +1381,7 @@ function renderHeader() {
       <button class="btn" data-act="comments" title="All comments">Comments</button>
       <button class="btn primary" data-act="review">Review${pendingCount() ? ` <span class="count">${pendingCount()}</span>` : ''}</button>
     </div>`
+  $('#pr-details').innerHTML = pr ? prDetails(pr) : ''
   showBusy()
   paintLabels()
   document.documentElement.style.setProperty('--header-height', `${$('#header').offsetHeight}px`)
