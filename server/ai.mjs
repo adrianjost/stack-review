@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { git } from './git.mjs'
+import { run } from './github.mjs'
 
 // one checkout per repository, at the head of the PR being asked about; questions in one repository take turns
 const lanes = new Map()
@@ -66,7 +67,7 @@ export function askClaude({ cwd, prompt, session, onUpdate }) {
     child.on('error', error =>
       resolve(
         error.code === 'ENOENT'
-          ? { error: 'Claude Code is not installed on this Mac.', fix: 'npm install -g @anthropic-ai/claude-code' }
+          ? { error: 'Claude Code is not installed on this Mac.', setup: 'missing' }
           : { error: String(error.message ?? error) },
       ),
     )
@@ -95,7 +96,7 @@ export function askClaude({ cwd, prompt, session, onUpdate }) {
       if (!result) return resolve({ text, error: stderr.trim().split('\n').at(-1) || `Claude Code ended without an answer (exit ${code}).` })
       if (!result.is_error) return resolve({ text: result.result ?? text })
       if (SIGNED_OUT.test(result.result ?? ''))
-        return resolve({ error: 'Claude Code is not signed in on this Mac (its own sign-in, separate from the Claude app). Sign in once in Terminal, then ask again:', fix: 'claude auth login' })
+        return resolve({ error: 'Claude Code is not signed in on this Mac.', setup: 'signed-out' })
       resolve({ text, error: result.result || 'Claude Code stopped with an error.' })
     })
   })
@@ -104,6 +105,62 @@ export function askClaude({ cwd, prompt, session, onUpdate }) {
   child.stdin.end(prompt)
   return {
     done,
+    stop: () => {
+      stopped = true
+      child.kill('SIGTERM')
+    },
+  }
+}
+
+/* setting Claude Code up: the panel installs it and runs its own sign-in, so nobody needs Terminal */
+
+/** Whether Claude Code can answer: 'missing', 'signed-out' or 'ready'. */
+export async function claudeState() {
+  const result = await run('claude', ['auth', 'status', '--json'], { env: env(), okCodes: [0, 1] })
+  if (result.missing) return 'missing'
+  try {
+    return JSON.parse(result.stdout).loggedIn ? 'ready' : 'signed-out'
+  } catch {
+    return 'signed-out'
+  }
+}
+
+// the lines that explain a failure, without the sign-in links and prompts around them
+const reason = text =>
+  text
+    .split('\n')
+    .map(line => line.replace(/^.*paste code here if prompted >/i, '').trim())
+    .filter(line => line && !line.includes('https://') && !/^opening browser/i.test(line))
+    .slice(-2)
+    .join(' ')
+
+// shortcut: installs with npm, which comes with the node this app runs on; switch to Anthropic's installer if npm's global folder needs sudo for people
+export async function installClaude() {
+  const result = await run('npm', ['install', '-g', '@anthropic-ai/claude-code'])
+  return result.ok ? {} : { error: reason(result.stderr) || 'npm could not install Claude Code.' }
+}
+
+/** Claude Code's own sign-in with the Claude subscription: it opens the browser and waits for its redirect, or for the code the page shows. */
+export function signIn(onUrl) {
+  const child = spawn('claude', ['auth', 'login', '--claudeai'], { env: env(), stdio: ['pipe', 'pipe', 'pipe'] })
+  let out = ''
+  let url = ''
+  let stopped = false
+  const done = new Promise(resolve => {
+    child.on('error', error => resolve({ error: String(error.message ?? error) }))
+    const read = chunk => {
+      out = (out + chunk).slice(-8000)
+      const found = out.match(/https:\/\/\S+(?=\s)/)?.[0]
+      if (found && found !== url) onUrl((url = found))
+    }
+    child.stdout.on('data', read)
+    child.stderr.on('data', read)
+    child.on('close', code => resolve(stopped || code === 0 ? {} : { error: reason(out) || `The sign-in ended (exit ${code}).` }))
+  })
+  child.stdin.on('error', () => {})
+  return {
+    done,
+    code: text => child.stdin.write(`${text}\n`),
     stop: () => {
       stopped = true
       child.kill('SIGTERM')

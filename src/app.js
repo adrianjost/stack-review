@@ -2451,6 +2451,7 @@ document.addEventListener('click', event => {
   if (d.act === 'ai') openChat(!$('#ai-panel').hidden)
   if (d.act === 'close-ai') $('#ai-panel').hidden = true
   if (d.act === 'ai-send') sendQuestion()
+  if (d.act === 'claude-setup') setUp(el)
   if (d.act === 'ai-stop') runAction({ type: 'ask-stop' }).catch(() => {})
   if (d.act === 'ai-new') runAction({ type: 'ask-new' }).then(r => chatNote(r.ok ? '' : r.message), () => chatNote('The review server did not answer.'))
   if (d.act === 'ask-ai') askAboutLines(composerFor(el))
@@ -2610,6 +2611,7 @@ document.addEventListener('keydown', event => {
     if (event.key === 'Escape') closePicker()
     return
   }
+  if (event.target.id === 'ai-code' && event.key === 'Enter') return setUp($('#ai-setup [data-do="code"]'))
   if (event.target.id === 'ai-input') {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault()
@@ -2848,8 +2850,73 @@ function openChat(close = false) {
   if (close) return
   $('#comments-panel').hidden = true
   pollChat()
+  pollSetup()
   renderChat()
+  renderSetup()
   $('#ai-input').focus()
+}
+
+/* setting Claude Code up: the server installs it and runs its own sign-in (setUpClaude in server/server.mjs) */
+
+let setup = { version: -1 }
+let setupPolling = false
+
+// checked each time the panel opens; follows the install or sign-in while the panel is open
+async function pollSetup() {
+  if (setupPolling) return
+  setupPolling = true
+  let force = true
+  while (!$('#ai-panel').hidden) {
+    while (document.hidden) await new Promise(resolve => document.addEventListener('visibilitychange', resolve, { once: true }))
+    try {
+      const next = await api(`/api/claude?v=${setup.version}${force ? '&force=1' : ''}`)
+      force = false
+      if (next.version === setup.version) continue
+      setup = next
+      renderSetup()
+    } catch {
+      await new Promise(resolve => setTimeout(resolve, 3000))
+    }
+  }
+  setupPolling = false
+}
+
+const setupButton = (step, label, primary = true) => `<button class="btn${primary ? ' primary' : ' invisible'}" data-act="claude-setup" data-do="${step}">${label}</button>`
+
+function setupStep() {
+  const error = setup.error ? `<div class="ai-error">${esc(setup.error)}</div>` : ''
+  if (setup.state === 'missing')
+    return `<strong>Install Claude Code</strong><p>Ask Claude uses Claude Code on this Mac, with your Claude subscription rather than the API. It isn't installed yet.</p>${error}${setupButton('install', 'Install Claude Code')}<p class="muted">This runs <code>npm install -g @anthropic-ai/claude-code</code>.</p>`
+  if (setup.state === 'installing') return '<strong>Install Claude Code</strong><div class="ai-activity">Installing Claude Code…</div>'
+  if (setup.state === 'signed-out')
+    return `<strong>Sign in to Claude Code</strong><p>Claude Code has its own sign-in, separate from the Claude app. Sign in once with the Claude account that has your subscription.</p>${error}${setupButton('sign-in', 'Sign in with Claude')}`
+  if (setup.state === 'signing-in')
+    return `<strong>Sign in to Claude Code</strong><div class="ai-activity">Finish signing in in your browser…</div>
+      <p>${setup.url ? `Browser didn't open? <a href="${esc(setup.url)}" target="_blank" rel="noreferrer">Open the sign-in page</a>. ` : ''}If the page shows a code, paste it here:</p>
+      <div class="ai-code"><input type="text" id="ai-code" placeholder="Code from the sign-in page" autocomplete="off" spellcheck="false">${setupButton('code', 'Continue', false)}</div>
+      ${setupButton('cancel', 'Cancel', false)}`
+  return ''
+}
+
+// until Claude Code is ready, the setup step takes the place of the question box
+function renderSetup() {
+  const step = setupStep()
+  $('#ai-setup').innerHTML = step
+  $('#ai-setup').hidden = !step
+  $('#ai-panel .ai-ask').hidden = !!step
+}
+
+const claudeReady = () => !setup.state || setup.state === 'ready'
+
+function setUp(button) {
+  const code = button.dataset.do === 'code' ? $('#ai-code').value.trim() : ''
+  if (button.dataset.do === 'code' && !code) return $('#ai-code').focus()
+  button.disabled = true
+  if (code) button.textContent = 'Checking…'
+  api('/api/claude', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ do: button.dataset.do, code }) }).catch(() => {
+    button.disabled = false
+    showTip(button, 'The review server did not answer')
+  })
 }
 
 const chatNote = text => {
@@ -2903,6 +2970,8 @@ async function sendQuestion() {
 
 function askAboutLines(composer) {
   if (!composer) return
+  // the question stays in the comment box until Claude Code is set up
+  if (!claudeReady()) return openChat()
   const question = composer.text?.trim() || (isFile(composer) ? 'What does this file change, and is anything wrong with it?' : 'What do these lines do, and is anything wrong with them?')
   const about = isFile(composer) ? undefined : { path: composer.path, side: composer.side, start: composer.start, line: composer.line, code: codeAt(composer) }
   closeComposer(composer)

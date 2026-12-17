@@ -7,9 +7,9 @@ export const APP = join(homedir(), 'Library/Application Support/stack-review')
 export const CACHE = join(homedir(), 'Library/Caches/stack-review')
 
 /** Runs a command. `code` is -1 when the program could not start (`missing` when it isn't installed). */
-export function run(cmd, args, { cwd, input, maxBuffer = 32 * 1024 * 1024, okCodes = [0] } = {}) {
+export function run(cmd, args, { cwd, env, input, maxBuffer = 32 * 1024 * 1024, okCodes = [0] } = {}) {
   return new Promise(resolve => {
-    const child = execFile(cmd, args, { cwd, maxBuffer }, (error, stdout, stderr) => {
+    const child = execFile(cmd, args, { cwd, env, maxBuffer }, (error, stdout, stderr) => {
       const code = error ? (typeof error.code === 'number' ? error.code : -1) : 0
       resolve({ ok: okCodes.includes(code), code, missing: error?.code === 'ENOENT', stdout: String(stdout ?? ''), stderr: String(stderr || error?.message || '') })
     })

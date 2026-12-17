@@ -1355,6 +1355,43 @@ table:not(.split) tr.thread > td {
   resize: vertical;
 }
 
+.ai-ask[hidden],
+#ai-setup[hidden] {
+  display: none;
+}
+
+#ai-setup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px 12px;
+  border-top: 1px solid var(--border-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+#ai-setup p {
+  margin: 0;
+}
+
+#ai-setup .ai-error,
+.ai-code {
+  align-self: stretch;
+  margin: 0;
+}
+
+.ai-code {
+  display: flex;
+  gap: 8px;
+}
+
+.ai-code input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--mono);
+}
+
 .ai-ask-foot {
   display: flex;
   align-items: center;

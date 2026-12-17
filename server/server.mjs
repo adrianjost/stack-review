@@ -6,7 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { askClaude, checkout, diffForPrompt, inLane } from './ai.mjs'
+import { askClaude, checkout, claudeState, diffForPrompt, inLane, installClaude, signIn } from './ai.mjs'
 import { cleanUp } from './cleanup.mjs'
 import { changesFor, commentableLines, diffFor, fileFor, interdiffFor, isCloned, repoDir, syncRefs } from './git.mjs'
 import * as gh from './github.mjs'
@@ -371,6 +371,38 @@ async function act(r, body) {
   }
 }
 
+/* setting Claude Code up from the Ask Claude panel: installing it and its sign-in */
+
+const claude = resource('claude', async () => ({ state: await claudeState() }), Infinity)
+let signingIn = null
+let installing = false
+const settingUp = () => !!signingIn || installing
+
+function setUpClaude(body) {
+  if (body.do === 'check' && !settingUp()) refresh(claude)
+  if (body.do === 'install' && !settingUp()) {
+    installing = true
+    publish(claude, { state: 'installing' }, false)
+    installClaude().then(async result => {
+      const state = await claudeState()
+      installing = false
+      publish(claude, { state, error: result.error ?? (state === 'missing' ? "Claude Code is installed, but this app doesn't find it yet: quit and reopen Stack Review." : '') }, false)
+    })
+  }
+  if (body.do === 'sign-in' && !settingUp()) {
+    publish(claude, { state: 'signing-in' }, false)
+    signingIn = signIn(url => publish(claude, { state: 'signing-in', url }, false))
+    signingIn.done.then(async result => {
+      const state = await claudeState()
+      signingIn = null
+      publish(claude, { state, error: state === 'ready' ? '' : (result.error ?? '') }, false)
+    })
+  }
+  if (body.do === 'code') signingIn?.code(String(body.code ?? '').replace(/\s+/g, '').slice(0, 2000))
+  if (body.do === 'cancel') signingIn?.stop()
+  return { ok: true }
+}
+
 /* asking Claude Code about a PR: one conversation per review page, about whichever PR of the stack is selected */
 
 const chatOf = (repo, number) => resource(`chat:${repo}#${number}`, async () => chatOf(repo, number).data, Infinity)
@@ -437,7 +469,9 @@ ${about.code ?? ''}
     })
     session = answer.session ?? session
     const html = result.text && !result.error ? await gh.markdown(result.text, repo) : ''
-    Object.assign(answer, { text: result.text ?? '', html, error: result.error ?? '', fix: result.fix ?? '', running: false, activity: '' })
+    Object.assign(answer, { text: result.text ?? '', html, error: result.error ?? '', running: false, activity: '' })
+    // the panel turns to setting Claude Code up
+    if (result.setup && !settingUp()) publish(claude, { state: result.setup }, false)
     if (!result.error) c.data = { ...c.data, session, head }
   } catch (error) {
     Object.assign(answer, { error: String(error.message ?? error), running: false, activity: '' })
@@ -525,6 +559,8 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true })
     }
     if (url.pathname === '/api/config') return send(res, 200, { ...config, defaults: DEFAULT_SECTIONS })
+    if (url.pathname === '/api/claude' && req.method === 'POST') return send(res, 200, setUpClaude(await readBody(req, 8 * 1024)))
+    if (url.pathname === '/api/claude') return send(res, 200, await serve(claude, since, q.get('force') === '1' && !settingUp()))
     if (url.pathname === '/api/update' && req.method === 'POST') return send(res, 200, await installUpdate())
     if (url.pathname === '/api/update') {
       const status = await checkForUpdate(url.searchParams.has('force')).catch(error => ({ current: VERSION, error: String(error.message ?? error) }))
