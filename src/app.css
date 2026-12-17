@@ -325,7 +325,7 @@ body.resizing {
   text-overflow: ellipsis;
 }
 
-.row .meta {
+.row-meta {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -334,7 +334,7 @@ body.resizing {
   color: var(--muted);
 }
 
-.row .meta .stat {
+.row-meta .stat {
   margin-left: auto;
 }
 
@@ -1268,7 +1268,7 @@ main {
 }
 
 .row.selected .num,
-.row.selected .meta,
+.row.selected .row-meta,
 .row.selected .title.branch,
 .row.selected .stat .add,
 .row.selected .stat .del,

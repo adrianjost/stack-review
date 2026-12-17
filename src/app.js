@@ -911,7 +911,7 @@ function renderStack() {
           stat,
         ].join('')
         const classes = ['row', row.isTrunk ? 'trunk' : '', row.branch === selected ? 'selected' : ''].join(' ')
-        return `<div class="${classes}" data-branch="${esc(row.branch)}" title="${esc(pr ? `${pr.title}\n${row.branch}` : row.branch)}">${row.lane.replace('>', `><title>${esc(laneTip(row))}</title>`)}<div class="row-text">${name}${meta ? `<div class="meta">${meta}</div>` : ''}</div></div>`
+        return `<div class="${classes}" data-branch="${esc(row.branch)}" title="${esc(pr ? `${pr.title}\n${row.branch}` : row.branch)}">${row.lane.replace('>', `><title>${esc(laneTip(row))}</title>`)}<div class="row-text">${name}${meta ? `<div class="row-meta">${meta}</div>` : ''}</div></div>`
       })
       .join('')
 }
