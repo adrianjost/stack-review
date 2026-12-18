@@ -614,7 +614,7 @@ document.addEventListener('keydown', event => {
     return
   }
   if (event.metaKey || event.ctrlKey || event.altKey) return
-  if (event.key === '/') {
+  if (event.key === 'f' || event.key === '/') {
     event.preventDefault()
     $('#filter').focus()
   }

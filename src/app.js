@@ -1830,8 +1830,8 @@ function renderHeader() {
       <label class="switch"><input type="checkbox" data-toggle="whitespace" ${prefs.whitespace ? '' : 'checked'}>Hide whitespace</label>
       <span class="def-hint" title="Shows where a function, type or constant is declared, following imports">${kbd('⌘')}click a name: its definition</span>
       <span class="spacer"></span>
-      <button class="btn icon" data-nav="-1" ${index >= order.length - 1 ? 'disabled' : ''} title="Parent branch">${ICONS.downArrow}${kbd('[')}</button>
-      <button class="btn icon" data-nav="1" ${index <= 0 ? 'disabled' : ''} title="Child branch">${ICONS.up}${kbd(']')}</button>
+      <button class="btn icon" data-nav="-1" ${index >= order.length - 1 ? 'disabled' : ''} title="Previous PR: the parent branch">${ICONS.downArrow}${kbd('p')}</button>
+      <button class="btn icon" data-nav="1" ${index <= 0 ? 'disabled' : ''} title="Next PR: the child branch">${ICONS.up}${kbd('n')}</button>
       <button class="btn" data-act="collapse-all">${allClosed ? 'Expand all' : 'Collapse all'}</button>
       <button class="btn" data-act="ai" title="Ask Claude Code about this PR">Ask Claude${kbd('a')}</button>
       <button class="btn" data-act="comments" title="All comments">Comments${kbd('c')}</button>
@@ -3294,8 +3294,9 @@ document.addEventListener('keydown', event => {
     closePicker()
   }
   if (event.metaKey || event.ctrlKey || event.altKey) return
-  if (event.key === '[') navigate(-1)
-  if (event.key === ']') navigate(1)
+  // letters are where they are on every layout; [ and ] need ⌥ on German and other layouts, so they stay only as extras
+  if (event.key === 'p' || event.key === '[') navigate(-1)
+  if (event.key === 'n' || event.key === ']') navigate(1)
   if (event.key === 'j' || event.key === 'k') stepFile(event.key === 'j' ? 1 : -1)
   if (event.key === 'v' && fileInView) {
     const box = document.querySelector(`[data-viewed="${CSS.escape(fileInView)}"]`)

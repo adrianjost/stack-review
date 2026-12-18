@@ -30,7 +30,7 @@ open "/Applications/Stack Review.app"
 - A stack's PRs show as one block, lowest first, so you review it bottom-up: a full-size header names the stack by the topic its titles share (`Login: …`, past each title's emoji; with no shared topic, Apple's on-device model names it from the titles, on Macs with Apple Intelligence), with its authors and repo, and the PRs below are compact, indented lines; its chevron collapses it (a collapsed stack says how many of its PRs were updated). The block sorts by its longest wait (or newest request, total size, …).
 - Reorder sections with ↑/↓ in **Edit sections**.
 - Each section sorts on its own (`s` in the section you are in): by how long a review has waited, age, last update, size or merge date. Review requests start with the longest wait, merged PRs with the latest merge; the time column shows the date you sort by.
-- Keys: `j`/`k`, `Enter`, `/` filter, `s` sort, `r` refresh.
+- Keys: `j`/`k`, `Enter`, `f` filter, `s` sort, `x` fold, `m` mark read, `r` refresh. Every shortcut is a letter, so it sits in the same place on any keyboard layout (`/` works too).
 
 **Review**
 - The whole stack on the left: a PR whose base branch is another open PR's head branch sits on top of it, whatever tool made the stack.
@@ -43,6 +43,7 @@ open "/Applications/Stack Review.app"
 - **Merge**: merge, squash or rebase (whatever the repo allows), merge queues, auto-merge (including the PRs below it in a GitHub stack), update the branch. **Close** sits in the PR header next to *Convert to draft*; a closed PR shows **Reopen** there.
 - "Viewed" marks sync with GitHub's.
 - ⌘-click a name in the diff to see where it is declared (holding ⌘ underlines the name under the mouse; a tip says so until you first use it), at the PR's own commit: the app follows the file's imports (relative paths and package.json `imports`) and re-exports. **Open in VS Code** opens the same spot in your own clone, found by its GitHub remote in your usual code folders.
+- Keys: `n`/`p` next or previous PR of the stack (`]`/`[` too), `j`/`k` files, `v` viewed, `l` line cursor (`↑`/`↓`, `⇧` for a range, `↵` comments), `c` comments, `r` review, `a` Ask Claude, `u` inbox.
 
 **Windows**: ⌘-click a link to open it in a new window; ⌘⇧I goes to the inbox; links to GitHub and CI logs open in your browser.
 
