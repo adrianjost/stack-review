@@ -4,6 +4,7 @@ import DOMPurify from 'dompurify'
 import { codeRuns, inCode, indentUnit, shiftLines } from './code-edit.js'
 import { sharedPrefix, withoutPrefix } from './titles.js'
 import './find.js'
+import { showFreshness } from './freshness.js'
 
 const query = new URLSearchParams(location.search)
 const token = query.get('t') ?? ''
@@ -2990,6 +2991,10 @@ document.addEventListener('click', event => {
   if (d.act === 'pr-ready') setReady(el)
   if (d.act === 'rerequest') updateReviewers(Number(d.number), [d.name], [])
   if (d.act === 'unrequest') updateReviewers(Number(d.number), [], [d.id])
+  if (d.act === 'refresh-pr') {
+    el.classList.add('spinning')
+    api('/state?force=1&v=-2').catch(() => {})
+  }
   if (d.act === 'label-remove') updateLabels(Number(d.number), [], [], [d.name])
   if (d.act === 'reviewers' || d.act === 'labels') {
     if (picker) closePicker()
@@ -3376,6 +3381,9 @@ document.addEventListener('focusin', event => {
 document.addEventListener('focusout', () => setTimeout(flushState, 0))
 setInterval(flushState, 1000)
 
+const paintFreshness = s => showFreshness($('#freshness'), $('[data-act="refresh-pr"]'), { at: s.at, refreshing: s.refreshing })
+setInterval(() => paintFreshness(state), 30_000)
+
 async function poll() {
   for (;;) {
     // a hidden page asks for nothing, so GitHub is not queried for it; once shown it catches up at once
@@ -3386,6 +3394,8 @@ async function poll() {
       $('#connection').title = 'Connected to the local review server: this page updates live'
       $('#offline-alert').hidden = true
       if (next.version === state.version) continue
+      // shown before the check below: a refresh that changed nothing still moves the stamp
+      paintFreshness(next)
       // the stack refreshes every 30s: a refresh that found nothing new must not re-render under the reader's cursor
       const same = s => JSON.stringify({ ...s, version: 0, at: 0, refreshing: 0, rows: s.rows ?? [] })
       if (state.version >= 0 && same(next) === same(state)) {

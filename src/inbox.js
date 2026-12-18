@@ -2,6 +2,7 @@ import './find.js'
 import { blockValue, stackBlocks } from './blocks.js'
 import { sharedPrefix, withoutPrefix } from './titles.js'
 import { reviewerList } from './reviewers.js'
+import { showFreshness } from './freshness.js'
 
 const token = new URLSearchParams(location.search).get('t') ?? ''
 const $ = selector => document.querySelector(selector)
@@ -308,9 +309,17 @@ function render() {
   for (const el of visibleRows()) el.classList.toggle('focused', rowKey(el) === focusKey)
 }
 
+// the icon turns at once; the server's answer says when the new search is in
+function refreshNow() {
+  $('[data-act="refresh"]').classList.add('spinning')
+  api('/api/inbox?force=1&v=-1').then(update, () => {})
+}
+// "4 min ago" keeps counting while nothing new arrives
+setInterval(() => data.at && showFreshness($('#status'), $('[data-act="refresh"]'), { ...data, note: data.preparing }), 30_000)
+
 function renderLists() {
   $('#viewer').textContent = data.viewer?.login ? `@${data.viewer.login}` : ''
-  $('#status').textContent = data.preparing ?? (data.refreshing ? 'Updating…' : data.at ? `Updated ${ago(data.at)} ago`.replace('now ago', 'just now') : 'Loading…')
+  showFreshness($('#status'), $('[data-act="refresh"]'), { ...data, note: data.preparing })
   const problem = $('#problem')
   problem.hidden = !data.error
   problem.innerHTML = data.error ? `<strong>${esc(data.error)}</strong>${data.fix ? ` Run <code>${esc(data.fix)}</code> in a terminal, then refresh.` : ' Showing the last known state.'}` : ''
@@ -530,7 +539,7 @@ document.addEventListener('click', event => {
     return
   }
   const act = t.closest('[data-act]')?.dataset.act
-  if (act === 'refresh') api('/api/inbox?force=1&v=-1').then(update, () => {})
+  if (act === 'refresh') refreshNow()
   if (act === 'edit-sections') openEditor()
   if (act === 'close-editor') $('#editor').close()
   if (act === 'add-section') {
@@ -620,7 +629,7 @@ document.addEventListener('keydown', event => {
   }
   if (event.key === 'j') moveFocus(1)
   if (event.key === 'k') moveFocus(-1)
-  if (event.key === 'r') api('/api/inbox?force=1&v=-1').then(update, () => {})
+  if (event.key === 'r') refreshNow()
   // the sort of the section you are in, else of the first one
   if (event.key === 's') {
     event.preventDefault()

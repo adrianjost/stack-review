@@ -3798,3 +3798,32 @@ body.cmd-held .peek td.peek-code {
 .thread-fold.collapsed .chevron {
   transform: rotate(-90deg);
 }
+
+/* when the page's data was fetched, and a refresh that turns while GitHub is asked again */
+.freshness {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.btn.refresh svg {
+  flex: none;
+}
+
+.btn.refresh.spinning svg {
+  animation: refresh-spin 1s linear infinite;
+}
+
+@keyframes refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn.refresh.spinning svg {
+    animation-duration: 3s;
+  }
+}
