@@ -201,7 +201,7 @@ const stackFields = n =>
   'files(first:100){nodes{path viewerViewedState}} ' +
   `comments(last:50){nodes{${COMMENT_FIELDS}}} reviews(last:50){nodes{id state submittedAt createdAt url body bodyHTML viewerCanUpdate viewerDidAuthor author{login avatarUrl(size:40)} ${REACTION_FIELDS}}} ` +
   'commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){nodes{__typename ' +
-  `... on CheckRun{name status conclusion detailsUrl isRequired(pullRequestNumber:${Number(n)}) checkSuite{workflowRun{databaseId}}} ` +
+  `... on CheckRun{name status conclusion detailsUrl isRequired(pullRequestNumber:${Number(n)}) checkSuite{workflowRun{databaseId workflow{name}}}} ` +
   `... on StatusContext{context state targetUrl description isRequired(pullRequestNumber:${Number(n)})}}}}}}} ` +
   'author{login avatarUrl(size:40)} body bodyHTML reviewDecision additions deletions labels(first:20){nodes{name color description}} ' +
   'reviewRequests(first:20){nodes{requestedReviewer{... on User{login avatarUrl(size:40)} ... on Bot{login avatarUrl(size:40)} ... on Mannequin{login avatarUrl(size:40)} ... on Team{name combinedSlug avatarUrl(size:40)}}}} ' +
@@ -269,7 +269,19 @@ const toCheck = c =>
         url: c.detailsUrl,
         required: !!c.isRequired,
         runId: c.checkSuite?.workflowRun?.databaseId,
+        workflow: c.checkSuite?.workflowRun?.workflow?.name,
       }
+
+/** A workflow run again on the same commit (re-run, or cancelled by a newer push's concurrency group) supersedes the older run's check of that name. */
+export function latestChecks(checks) {
+  const newest = new Map()
+  for (const c of checks) {
+    if (!c.runId || !c.workflow) continue
+    const key = `${c.workflow}\n${c.name}`
+    if ((newest.get(key) ?? 0) < c.runId) newest.set(key, c.runId)
+  }
+  return checks.filter(c => !c.runId || !c.workflow || newest.get(`${c.workflow}\n${c.name}`) === c.runId)
+}
 
 /** Everything the review page needs beyond the diff: conversation, checks, merge state, viewed files. */
 export function prExtras(pr) {
@@ -296,7 +308,7 @@ export function prExtras(pr) {
     nativeStack: !!pr.stack,
     graphiteStack: [pr.body, ...pr.comments.nodes.map(c => c.body)].some(b => GRAPHITE_STACK.test(b ?? '')),
     viewed: pr.files.nodes.filter(f => f.viewerViewedState === 'VIEWED').map(f => f.path),
-    checks: (pr.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? []).map(toCheck),
+    checks: latestChecks((pr.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? []).map(toCheck)),
     timeline: [...pr.comments.nodes.map(c => ({ kind: 'issue-comment', ...toComment(c) })), ...reviews].sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
   }
 }
