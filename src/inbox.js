@@ -316,6 +316,25 @@ function render() {
   renderLists()
   if (refocus) document.querySelector(refocus)?.focus({ preventScroll: true })
   for (const el of visibleRows()) el.classList.toggle('focused', rowKey(el) === focusKey)
+  restorePlace()
+}
+
+// back from a PR (esc), the inbox is where you left it: the same row highlighted, at the same height on screen
+const PLACE = 'inbox-place'
+let place = JSON.parse(sessionStorage.getItem(PLACE) ?? 'null')
+addEventListener('pagehide', () => {
+  const row = visibleRows().find(r => rowKey(r) === focusKey)
+  sessionStorage.setItem(PLACE, JSON.stringify({ key: focusKey, top: row?.getBoundingClientRect().top ?? 0, y: scrollY }))
+})
+function restorePlace() {
+  if (!place || !visibleRows().length) return
+  const row = visibleRows().find(r => rowKey(r) === place.key)
+  // a PR that left its section (reviewed, merged) leaves the page where it was
+  if (row) {
+    setFocus(row)
+    scrollBy(0, row.getBoundingClientRect().top - place.top)
+  } else scrollTo(0, place.y)
+  place = null
 }
 
 // the icon turns at once; the server's answer says when the new search is in
@@ -530,6 +549,11 @@ function markRead(id) {
   data = { ...data, activity: (data.activity ?? []).filter(n => n.id !== id) }
 }
 
+// a clicked link takes no focus in WebKit, so the click says which row you left from
+document.addEventListener('click', event => {
+  const row = event.target.closest?.('#sections .pr-row, #sections .stack-link')
+  if (row && visibleRows().includes(row)) focusKey = rowKey(row)
+})
 document.addEventListener('click', event => {
   const t = event.target
   const read = t.closest('[data-read]')
