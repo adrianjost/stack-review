@@ -709,8 +709,9 @@ table.diff td {
   vertical-align: top;
 }
 
+/* no cell in the diff is positioned: WebKit draws positioned cells one by one and, once a row sits at a
+   fractional offset, leaves a hairline gap between their backgrounds, striping the red and green runs */
 td.ln {
-  position: relative;
   padding: 0 10px 0 4px !important;
   text-align: right;
   color: var(--muted);
@@ -726,12 +727,13 @@ td.code {
   padding: 0 12px 0 22px !important;
   white-space: pre-wrap;
   word-break: break-word;
-  position: relative;
 }
 
+/* the +/− sits in the cell's left padding, taking no room from the code */
 td.code::before {
-  position: absolute;
-  left: 8px;
+  display: inline-block;
+  width: 14px;
+  margin-left: -14px;
   color: var(--muted);
 }
 
@@ -827,9 +829,10 @@ tr.hunk td.heading {
 }
 
 .add-comment {
-  position: absolute;
-  top: 0;
-  right: -11px;
+  /* floats past the cell's right edge (padding 10px + 11px) without pushing the number */
+  float: right;
+  position: relative;
+  margin: 0 -21px 0 -22px;
   z-index: 2;
   display: none;
   width: 22px;
@@ -1141,9 +1144,8 @@ kbd.keys {
 
 td.ln.pending::after {
   content: '';
-  position: absolute;
-  top: 7px;
-  left: 4px;
+  float: left;
+  margin: 7px -6px 0 0;
   width: 6px;
   height: 6px;
   border-radius: 50%;
