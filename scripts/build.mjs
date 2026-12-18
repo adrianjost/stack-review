@@ -1,5 +1,5 @@
 import { build } from 'esbuild'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { changelog } from './changelog.mjs'
 
 const src = 'src'
@@ -28,3 +28,4 @@ const css = [
 await writeFile(`${out}/app.css`, css)
 await writeFile(`${out}/changelog.json`, JSON.stringify(changelog()))
 for (const file of ['review.html', 'inbox.html', 'inbox.css', 'badge.svg']) await writeFile(`${out}/${file}`, await readFile(`${src}/${file}`))
+await cp(`${src}/otto`, `${out}/otto`, { recursive: true })

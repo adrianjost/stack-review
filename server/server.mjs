@@ -29,6 +29,7 @@ const STATIC = {
   '/inbox.css': ['inbox.css', 'text/css'],
   '/badge.svg': ['badge.svg', 'image/svg+xml'],
   '/mermaid.js': ['mermaid.js', 'text/javascript'],
+  ...Object.fromEntries(['hello', 'nap', 'celebrate', 'reviewing', 'gift', 'confused'].map(p => [`/otto/${p}.png`, [`otto/${p}.png`, 'image/png']])),
 }
 const REPO = /^[\w.-]+\/[\w.-]+$/
 const GENERATED =
@@ -683,7 +684,7 @@ const HEADERS = {
 }
 
 function send(res, status, body, type = 'application/json') {
-  res.writeHead(status, { ...HEADERS, 'content-type': `${type}; charset=utf-8` })
+  res.writeHead(status, { ...HEADERS, 'content-type': type.startsWith('image/png') ? type : `${type}; charset=utf-8` })
   res.end(type === 'application/json' ? JSON.stringify(body) : body)
 }
 
@@ -718,7 +719,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/health') return send(res, 200, { app: 'stack-review', pid: process.pid, version: VERSION })
     if (STATIC[url.pathname] && req.method === 'GET') {
       const [file, type] = STATIC[url.pathname]
-      return send(res, 200, await readFile(join(DIST, file), 'utf8'), type)
+      return send(res, 200, await readFile(join(DIST, file), type === 'image/png' ? undefined : 'utf8'), type)
     }
     if (!hasToken(q.get('t') ?? req.headers['x-token'])) return send(res, 401, { error: 'token' })
     const since = Number(q.get('v') ?? -1)

@@ -3827,3 +3827,130 @@ body.cmd-held .peek td.peek-code {
     animation-duration: 3s;
   }
 }
+
+/* Otto the otter, the mascot */
+.otto {
+  display: block;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.otto[hidden] {
+  display: none;
+}
+
+/* his thin dark outline vanishes on a dark page: a faint light rim keeps his shape */
+@media (prefers-color-scheme: dark) {
+  .otto {
+    filter: drop-shadow(0 0 1px rgb(255 255 255 / 45%)) drop-shadow(0 0 8px rgb(255 255 255 / 10%));
+  }
+}
+
+/* a light badge: brown on the red bar would be hard to make out */
+#offline-alert .otto {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  margin: -12px 10px -10px 0;
+  padding: 3px;
+  vertical-align: middle;
+  background: #fff;
+  border-radius: 50%;
+  filter: none;
+}
+
+/* waits a moment, so a PR that comes from the cache does not flash him */
+#otto-loading {
+  width: 140px;
+  height: 140px;
+  margin: 48px auto 0;
+  opacity: 0;
+  animation: otto-in 0.3s ease 0.4s forwards;
+}
+
+/* hidden keeps him in the DOM: only a showing Otto may narrow the notice */
+#otto-loading:not([hidden]) + #notice {
+  max-width: 420px;
+  margin-inline: auto;
+  text-align: center;
+}
+
+.otto-pop {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 200;
+  pointer-events: none;
+  animation: otto-fade 2.6s ease forwards;
+}
+
+.otto-pop .otto {
+  width: 180px;
+  height: 180px;
+}
+
+@keyframes otto-in {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes otto-fade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  12%,
+  85% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #otto-loading {
+    animation: otto-in 0.3s ease 0.4s forwards, otto-bob 2.4s ease-in-out 0.7s infinite;
+  }
+  .otto-pop {
+    animation: otto-pop 2.6s ease forwards;
+  }
+  .otto.hop {
+    animation: otto-hop 0.5s ease;
+  }
+}
+
+@keyframes otto-bob {
+  50% {
+    transform: translateY(-6px) rotate(-2deg);
+  }
+}
+
+@keyframes otto-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(60px) scale(0.6);
+  }
+  14% {
+    opacity: 1;
+    transform: translateY(-8px) scale(1.04);
+  }
+  22%,
+  85% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+@keyframes otto-hop {
+  40% {
+    transform: translateY(-12px);
+  }
+  70% {
+    transform: translateY(2px);
+  }
+}

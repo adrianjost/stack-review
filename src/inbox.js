@@ -3,6 +3,7 @@ import { blockValue, stackBlocks } from './blocks.js'
 import { sharedPrefix, withoutPrefix } from './titles.js'
 import { reviewerList } from './reviewers.js'
 import { showFreshness } from './freshness.js'
+import { ottoImg, stonesToday } from './otto.js'
 
 const token = new URLSearchParams(location.search).get('t') ?? ''
 const $ = selector => document.querySelector(selector)
@@ -337,6 +338,7 @@ function renderLists() {
   $('#nav-list').innerHTML = sections
     .map(s => `<button class="nav-item" data-goto="${esc(s.key)}"><span>${esc(s.title)}</span><span class="muted">${s.counted ? s.shown : ''}</span></button>`)
     .join('')
+  paintOtto()
   $('#sections').innerHTML = sections
     .map(s => {
       const closed = s.lazy ? !opened.has(s.key) || (!s.unloaded && !s.shown) : collapsed.has(s.key) || !s.shown
@@ -713,3 +715,43 @@ function showWhatsNew({ version, releases }, all) {
 
 $('#whats-new').addEventListener('close', () => post('/api/whats-new', {}).catch(() => {}))
 api('/api/whats-new').then(news => showWhatsNew(news, false), () => {})
+
+/* Otto in the sidebar: naps when nothing waits for your review, counts today's reviews, says something when clicked */
+
+const OTTO_LINES = [
+  "Otters hold hands while they sleep so they don't drift apart. Stacked PRs do the same.",
+  'Every review you send today adds a stone to my pile.',
+  'Small PRs are the easiest stones to stack.',
+  'Press j and k to hop between PRs.',
+]
+let ottoSays = -1
+let ottoQuiet
+
+function paintOtto() {
+  const review = (data.sections ?? []).find(s => s.query.includes('review-requested:@me'))
+  const napping = !!review && !review.unloaded && !review.error && !review.items.length
+  const n = stonesToday()
+  const line = ottoSays >= 0 ? OTTO_LINES[ottoSays]
+    : n ? `${n} review${n === 1 ? '' : 's'} sent today`
+    : napping ? 'Nothing waits for your review. Otto is napping.'
+    : "Hi, I'm Otto!"
+  const html = `${ottoImg(napping ? 'nap' : 'hello')}<span>${esc(line)}</span>`
+  // unchanged, he is left alone, so a refresh does not cut his hop short
+  if ($('#otto').dataset.shown === html) return
+  $('#otto').dataset.shown = html
+  $('#otto').innerHTML = html
+}
+
+$('#otto').addEventListener('click', () => {
+  ottoSays = (ottoSays + 1) % OTTO_LINES.length
+  clearTimeout(ottoQuiet)
+  ottoQuiet = setTimeout(() => {
+    ottoSays = -1
+    paintOtto()
+  }, 6000)
+  paintOtto()
+  const otto = $('#otto .otto')
+  otto.classList.remove('hop')
+  void otto.offsetWidth
+  otto.classList.add('hop')
+})

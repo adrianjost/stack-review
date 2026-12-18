@@ -5,6 +5,7 @@ import { codeRuns, inCode, indentUnit, shiftLines } from './code-edit.js'
 import { sharedPrefix, withoutPrefix } from './titles.js'
 import './find.js'
 import { showFreshness } from './freshness.js'
+import { addStone, celebrate } from './otto.js'
 
 const query = new URLSearchParams(location.search)
 const token = query.get('t') ?? ''
@@ -2436,6 +2437,8 @@ async function sendReview() {
   const result = await sending
   const here = selected === branch
   if (result?.ok) {
+    addStone()
+    if (event === 'APPROVE') celebrate()
     const moved = result.data?.moved
     const message = moved ? `Review submitted ✓ (${moved} comment${moved === 1 ? '' : 's'} outside the PR's diff went into the review text)` : 'Review submitted ✓'
     if (here && !$('#next-up').hidden) showNextUp(message, nextUp())
@@ -3413,6 +3416,8 @@ async function poll() {
       renderStack()
       if (state.rows.length) preloadPickers()
       if (!stackRows().length) $('#notice').textContent = serverNotice() || 'Loading this pull request from GitHub…'
+      // Otto reads along only while there is nothing to show yet
+      $('#otto-loading').hidden = !!stackRows().length || !!state.error
       deferred = { restarted: restarted || !!deferred?.restarted, threadsWere: deferred?.threadsWere ?? threadsWere }
       flushState()
     } catch {

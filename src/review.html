@@ -9,7 +9,7 @@
   </head>
   <body>
     <div id="offline-alert" role="alert" hidden>
-      <strong>Lost connection to the local review server.</strong> Pending comments stay in this browser; start the server again with <code>stack-review</code> to submit them.
+      <img class="otto" src="otto/confused.png" alt="" width="44" height="44" /><strong>Lost connection to the local review server.</strong> Pending comments stay in this browser; start the server again with <code>stack-review</code> to submit them.
     </div>
     <aside id="sidebar">
       <div id="sidebar-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" tabindex="0" title="Drag to resize, double-click to reset"></div>
@@ -60,6 +60,7 @@
       <section id="timeline" hidden></section>
       <section id="overall-review" hidden></section>
       <section id="commit-view" hidden></section>
+      <img id="otto-loading" class="otto" src="otto/reviewing.png" alt="" width="140" height="140" />
       <div id="notice">Loading this pull request from GitHub…</div>
       <div id="def-tip" class="def-tip" hidden>
         <span><strong>See where code comes from:</strong> hold <kbd>⌘</kbd> and click a function, type or constant in the diff. Its definition opens right below the line, even when it is imported from another file, and you can open it in VS Code from there.</span>
