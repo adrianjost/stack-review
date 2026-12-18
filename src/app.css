@@ -1880,9 +1880,12 @@ main {
   height: auto;
 }
 
-/* until its first frame is in, a video is a dark screen, not a white box */
+/* until its first frame is in, a video is a dark screen, not a white box; the outline shows where a
+   recording of a white page ends and the text below begins */
 .markdown video {
+  box-sizing: border-box;
   background: #0d1117;
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
 
