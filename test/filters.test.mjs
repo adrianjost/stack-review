@@ -20,6 +20,15 @@ test('returned: changes requested, or approved with open threads', () => {
   assert.equal(FILTERS.returned(pr({ reviewDecision: 'REVIEW_REQUIRED', openThreads: 3 })), false)
 })
 
+test('approvals count from the reviews when GitHub gives no review decision', () => {
+  const approvedNoDecision = pr({ reviewDecision: '', reviews: [{ login: 'ann', state: 'APPROVED' }] })
+  assert.equal(FILTERS['fully-approved'](approvedNoDecision), true)
+  assert.equal(FILTERS.waiting(approvedNoDecision), false)
+  assert.equal(FILTERS.waiting(pr({ reviewDecision: '', reviews: [{ login: 'ann', state: 'COMMENTED' }] })), true)
+  assert.equal(FILTERS.waiting(pr({ reviewDecision: '', reviews: [{ login: 'ann', state: 'CHANGES_REQUESTED' }] })), false)
+  assert.equal(FILTERS.returned(pr({ reviewDecision: '', reviews: [{ login: 'ann', state: 'CHANGES_REQUESTED' }] })), true)
+})
+
 test('splitQuery takes app filters out of the GitHub query and refuses unknown ones', () => {
   const { search, filters } = splitQuery('is:pr app:fully-approved author:@me')
   assert.equal(search, 'is:pr author:@me')

@@ -50,9 +50,10 @@ const DEFAULT_SECTIONS = [
   { title: 'Needs your review', query: 'is:pr is:open review-requested:@me archived:false sort:updated-desc', prefetch: true },
   // app: filters run on GitHub's results, for what its search can't say (see server/filters.mjs)
   { title: 'Returned to you', query: 'is:pr is:open author:@me draft:false archived:false sort:updated-desc app:returned' },
-  { title: 'Fully approved', query: 'is:pr is:open author:@me review:approved archived:false sort:updated-desc app:fully-approved' },
-  { title: 'Partially approved', query: 'is:pr is:open author:@me review:approved archived:false sort:updated-desc app:partially-approved' },
-  { title: 'Waiting for reviewers', query: 'is:pr is:open author:@me draft:false -review:approved -review:changes_requested archived:false sort:updated-desc' },
+  // not review:approved: GitHub's search sees no approval on a branch that requires none, so the reviews decide (app:)
+  { title: 'Fully approved', query: 'is:pr is:open author:@me draft:false archived:false sort:updated-desc app:fully-approved' },
+  { title: 'Partially approved', query: 'is:pr is:open author:@me draft:false archived:false sort:updated-desc app:partially-approved' },
+  { title: 'Waiting for reviewers', query: 'is:pr is:open author:@me draft:false archived:false sort:updated-desc app:waiting' },
   { title: 'Drafts', query: 'is:pr is:open author:@me draft:true archived:false sort:updated-desc' },
   { title: 'Recently merged', query: 'is:pr author:@me is:merged sort:updated-desc', lazy: true, showCount: false },
 ]
