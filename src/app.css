@@ -22,6 +22,7 @@
   --empty: #f6f8fa;
   --shadow: 0 1px 3px rgba(31, 35, 40, 0.12), 0 8px 24px rgba(66, 74, 83, 0.12);
   --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%2359636e'%3E%3Cpath d='M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z'/%3E%3C/svg%3E");
   color-scheme: light;
 }
 
@@ -33,6 +34,7 @@
     --border-muted: #2a313c;
     --text: #f0f6fc;
     --muted: #9198a1;
+    --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%239198a1'%3E%3Cpath d='M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z'/%3E%3C/svg%3E");
     --accent: #4493f8;
     --accent-muted: rgba(56, 139, 253, 0.15);
     --selected: #212830;
@@ -73,6 +75,34 @@ input,
 select,
 textarea {
   font: inherit;
+}
+
+/* a select looks like the app's buttons, as on GitHub; only the closed control is drawn here,
+   so clicking it still opens macOS's own menu */
+select {
+  appearance: none;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 28px 0 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--canvas) var(--select-chevron) no-repeat right 8px center / 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 80ms, border-color 80ms;
+}
+
+select:hover {
+  background-color: var(--selected);
+}
+
+/* s focuses a sort menu from the keyboard, so every focus shows, in the app's accent instead of the thick native ring */
+select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-muted);
 }
 
 /* radios and checkboxes drawn at GitHub's 16px on every page, not as WebKit's small native controls */
