@@ -701,3 +701,31 @@ kbd.keys {
 #welcome li {
   padding: 5px 0;
 }
+
+/* activity: who did what, then their latest words, on the row's second line */
+.what-text {
+  color: var(--text);
+}
+
+.what-quote {
+  margin-left: 6px;
+  font-style: italic;
+}
+
+.pr-meta .avatars {
+  display: inline-flex;
+  height: 12px;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+
+/* the faces may hang over the line a little, but never make the row taller */
+.pr-meta .avatars .avatar {
+  width: 14px;
+  height: 14px;
+  margin-top: -1px;
+}
+
+.pr-meta .avatars .avatar + .avatar {
+  margin-left: -5px;
+}

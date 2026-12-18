@@ -259,11 +259,17 @@ function timeCell(item) {
   return `<span class="pr-time muted" title="${esc(at ? `${label} ${new Date(at).toLocaleString()}` : label === 'Review requested' ? 'No review requested' : '')}">${at ? ago(Date.parse(at)) : '–'}</span>`
 }
 
+// who did what since you last read it, and their latest words (server/activity.mjs)
+const whatHtml = what =>
+  what
+    ? `<span class="what">${what.actors.length ? `<span class="avatars">${what.actors.slice(0, 3).map(a => avatar(a.avatarUrl)).join('')}</span>` : ''}<span class="what-text">${esc(what.summary)}</span>${what.quote ? `<span class="what-quote">“${esc(what.quote)}”</span>` : ''}</span> · `
+    : ''
+
 function activityRow(note) {
   return `<a class="pr-row activity" href="${esc(reviewUrl(note.repo, note.number))}" data-key="n${esc(note.id)}" data-note="${esc(note.id)}">
     <span class="unread-dot"></span>
-    <span class="badge reason">${esc(REASONS[note.reason] ?? note.reason)}</span>
-    <span class="pr-main"><span class="pr-title">${esc(note.title)}</span><span class="pr-meta muted">${esc(note.repo)} #${note.number}</span></span>
+    <span class="badge reason">${esc(note.what?.mine ? REASONS.author : (REASONS[note.reason] ?? note.reason))}</span>
+    <span class="pr-main"><span class="pr-title">${esc(note.title)}</span><span class="pr-meta muted">${whatHtml(note.what)}${esc(note.repo)} #${note.number}</span></span>
     <span class="pr-time muted" title="${esc(new Date(note.updatedAt).toLocaleString())}">${ago(Date.parse(note.updatedAt))}</span>
     <button class="btn icon invisible" data-read="${esc(note.id)}" title="Mark as read">✓</button>
   </a>`

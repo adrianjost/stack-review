@@ -222,7 +222,7 @@ async function buildInbox() {
   const repos = [...new Set(sections.flatMap(s => s.items.map(i => i.repo)))]
   const lists = new Map(await Promise.all(repos.map(async repo => [repo, await openPrs(repo, 60_000).catch(() => [])])))
   for (const item of sections.flatMap(s => s.items)) item.stack = stackPosition(lists.get(item.repo) ?? [], item.number)
-  const activity = await gh.activity().catch(error => ({ error: error.message }))
+  const activity = await gh.activity(viewer?.login ?? inbox.data?.viewer?.login).catch(error => ({ error: error.message }))
   // a lazy section opened while this ran was loaded on its own (this search left it out): keep that
   for (const [i, s] of sections.entries()) {
     const now = s.unloaded && isOpen(s.query) && inbox.data?.sections?.find(n => n.query === s.query)

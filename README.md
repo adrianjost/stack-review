@@ -68,7 +68,7 @@ That's the only time you need the terminal. Updating takes one click: when there
 | Section | What lands there |
 | --- | --- |
 | **Needs your review** | PRs where your review is requested. The Dock icon counts them, plus your unread activity. |
-| **Activity on your work** | Unread mentions, comments and state changes on PRs you take part in |
+| **Activity on your work** | Your unread GitHub notifications on PRs you take part in, each saying who did what since you last looked ("pfdzm approved · Merged") with their latest words. Reading one here marks it read on GitHub too. |
 | **Merging** | Your PRs labelled `merge when ready` with every required check green and no open comments |
 | **Returned to you** | Changes requested, or approved with comments still open |
 | **Fully approved** | Everyone you asked approved, and no comments are open |

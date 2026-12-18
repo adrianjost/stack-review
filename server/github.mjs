@@ -2,6 +2,7 @@
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { whatHappened } from './activity.mjs'
 import { FILTERS, splitQuery } from './filters.mjs'
 
 export const APP = join(homedir(), 'Library/Application Support/stack-review')
@@ -230,10 +231,11 @@ export async function openPrs(repo) {
 }
 
 /** Unread notifications on PRs you take part in: your PRs, threads you wrote in, mentions. Review requests already have their own section. */
-export async function activity() {
+export async function activity(viewer) {
   const list = await rest('notifications?participating=true&per_page=50')
-  return list
-    .filter(n => n.subject?.type === 'PullRequest' && !['ci_activity', 'review_requested', 'assign'].includes(n.reason))
+  const notes = list
+    // a review request nobody has opened yet is already in the review section
+    .filter(n => n.subject?.type === 'PullRequest' && n.reason !== 'ci_activity' && !(n.reason === 'review_requested' && !n.last_read_at))
     .map(n => ({
       id: n.id,
       repo: n.repository.full_name,
@@ -241,8 +243,41 @@ export async function activity() {
       title: n.subject.title,
       reason: n.reason,
       updatedAt: n.updated_at,
+      lastReadAt: n.last_read_at,
     }))
     .filter(n => n.number)
+  // GitHub keeps a thread's first reason, so a comment on your own (auto-assigned) PR still says "assign":
+  // what others did since you last read it decides instead; without that answer, the reasons do
+  const known = await explain(notes, viewer).then(() => true, () => false)
+  return known ? notes.filter(n => n.what) : notes.filter(n => !['review_requested', 'assign'].includes(n.reason))
+}
+
+const EVENT_FIELDS =
+  '__typename ... on IssueComment{createdAt author{__typename login avatarUrl(size:40)} body:bodyText} ' +
+  '... on PullRequestReview{state submittedAt createdAt author{__typename login avatarUrl(size:40)} body:bodyText comments(last:1){nodes{body:bodyText}}} ' +
+  '... on MergedEvent{createdAt actor{__typename login avatarUrl(size:40)}} ... on ClosedEvent{createdAt actor{__typename login avatarUrl(size:40)}} ' +
+  '... on ReopenedEvent{createdAt actor{__typename login avatarUrl(size:40)}} ... on ReadyForReviewEvent{createdAt actor{__typename login avatarUrl(size:40)}}'
+const explained = new Map()
+
+// who did what, for every note at once; a note keeps its answer until it changes again
+async function explain(notes, viewer) {
+  const key = n => `${n.id}:${n.updatedAt}`
+  const ask = notes.filter(n => !explained.has(key(n)))
+  if (ask.length) {
+    const vars = ask.map((_, i) => `$o${i}:String!,$r${i}:String!,$n${i}:Int!`).join(',')
+    const fields = ask.map((_, i) =>
+      `p${i}:repository(owner:$o${i},name:$r${i}){pullRequest(number:$n${i}){author{login} timelineItems(last:20,itemTypes:[ISSUE_COMMENT,PULL_REQUEST_REVIEW,MERGED_EVENT,CLOSED_EVENT,REOPENED_EVENT,READY_FOR_REVIEW_EVENT]){nodes{${EVENT_FIELDS}}}}}`)
+    const variables = Object.fromEntries(ask.flatMap((n, i) => [[`o${i}`, splitRepo(n.repo).owner], [`r${i}`, splitRepo(n.repo).name], [`n${i}`, n.number]]))
+    const data = await gql(`query(${vars}){${fields.join(' ')}}`, variables)
+    ask.forEach((n, i) => {
+      const pr = data[`p${i}`]?.pullRequest
+      const what = whatHappened(pr?.timelineItems.nodes ?? [], viewer, n.lastReadAt)
+      explained.set(key(n), what && { ...what, mine: !!viewer && pr.author?.login === viewer })
+    })
+    // shortcut: old answers are only dropped when the map grows past 500, fine for one person's notifications
+    if (explained.size > 500) explained.clear()
+  }
+  for (const n of notes) if (explained.get(key(n))) n.what = explained.get(key(n))
 }
 
 export const markNotificationRead = id => rest(`notifications/threads/${encodeURIComponent(id)}`, 'PATCH')
