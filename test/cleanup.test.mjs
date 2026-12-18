@@ -32,10 +32,17 @@ test('what no page used for 7 days is removed, the rest stays', async () => {
   const gone = clone('o/gone', ['refs/pull/9/head'])
   utimesSync(join(gone, 'HEAD'), old, old)
   const fresh = clone('o/fresh', ['refs/pull/5/head'])
+  mkdirSync(join(cache, 'media'))
+  for (const [name, when] of [['stale', old], ['shown', null]]) {
+    writeFileSync(join(cache, 'media', name), 'x')
+    writeFileSync(join(cache, 'media', `${name}.type`), 'image/png')
+    if (when) utimesSync(join(cache, 'media', name), when, when)
+  }
 
   const removed = await cleanUp(cache)
 
-  assert.deepEqual(removed, { states: 1, refs: 1, repos: ['o/gone'] })
+  assert.deepEqual(removed, { states: 1, refs: 1, repos: ['o/gone'], media: 1 })
+  assert.deepEqual(readdirSync(join(cache, 'media')).sort(), ['shown', 'shown.type'])
   assert.deepEqual(readdirSync(join(cache, 'state')), ['stack_o_shown_1.json'])
   assert.deepEqual(sh(shown, 'for-each-ref', '--format=%(refname)').split('\n'), ['refs/heads/main', 'refs/pull/1/head', 'refs/pull/3/head'])
   assert.deepEqual(readdirSync(join(cache, 'repos', 'o')).sort(), ['fresh.git', 'shown.git'])

@@ -6,6 +6,7 @@ import { sharedPrefix, withoutPrefix } from './titles.js'
 import './find.js'
 import { showFreshness } from './freshness.js'
 import { addStone, celebrate } from './otto.js'
+import { linkKey, rememberSize, sizeOf } from './media-size.js'
 
 const query = new URLSearchParams(location.search)
 const token = query.get('t') ?? ''
@@ -1387,8 +1388,48 @@ DOMPurify.addHook('afterSanitizeAttributes', node => {
     const src = node.getAttribute('src') ?? ''
     if (src && !MEDIA_HOSTS.test(src)) node.removeAttribute('src')
     node.removeAttribute('srcset')
+    if (src && MEDIA_HOSTS.test(src)) viaMediaCache(node, src)
   }
 })
+
+// GitHub's media come through the local server's disk cache: its links expire within minutes, the cached file does not.
+// The space is held at the size the file had last time, or by a placeholder until it first loads.
+function viaMediaCache(node, src) {
+  const key = linkKey(src)
+  node.setAttribute('src', `/media?${new URLSearchParams({ u: src, t: token })}`)
+  if (node.tagName === 'SOURCE') return
+  node.dataset.media = key
+  if (node.tagName === 'VIDEO') node.setAttribute('preload', 'metadata')
+  // a size GitHub gave (badges, resized screenshots) stands
+  if (node.hasAttribute('width') || node.hasAttribute('height')) return
+  const size = sizeOf(key)
+  if (size) {
+    node.setAttribute('width', size[0])
+    node.setAttribute('height', size[1])
+  } else node.classList.add('media-pending')
+}
+
+const mediaLoaded = event => {
+  const el = event.target
+  if (!el.dataset?.media) return
+  el.classList.remove('media-pending')
+  if (el.tagName === 'VIDEO') rememberSize(el.dataset.media, el.videoWidth, el.videoHeight)
+  else rememberSize(el.dataset.media, el.naturalWidth, el.naturalHeight)
+}
+document.addEventListener('load', mediaLoaded, true)
+document.addEventListener('loadedmetadata', mediaLoaded, true)
+document.addEventListener(
+  'error',
+  event => {
+    const el = event.target
+    if (!el.dataset?.media) return
+    // a saved page's links expire within minutes: while GitHub is asked again it stays a placeholder, since the fresh
+    // links redraw it; what still fails after that shows as failed (settleFailedMedia)
+    el.dataset.failed = '1'
+    if (!state.refreshing) settleFailedMedia()
+  },
+  true,
+)
 
 const cleanHtml = html => {
   const clean = DOMPurify.sanitize(html.replace(/\sstyle=("[^"]*"|'[^']*')/gi, ''), {
@@ -3384,7 +3425,20 @@ document.addEventListener('focusin', event => {
 document.addEventListener('focusout', () => setTimeout(flushState, 0))
 setInterval(flushState, 1000)
 
-const paintFreshness = s => showFreshness($('#freshness'), $('[data-act="refresh-pr"]'), { at: s.at, refreshing: s.refreshing })
+const paintFreshness = s => {
+  showFreshness($('#freshness'), $('[data-act="refresh-pr"]'), { at: s.at, refreshing: s.refreshing })
+  if (!s.refreshing) settleFailedMedia()
+}
+
+// a short note in its place: each engine draws a broken image differently, none of them well
+function settleFailedMedia() {
+  for (const el of document.querySelectorAll('[data-media][data-failed]')) {
+    const note = document.createElement('span')
+    note.className = 'media-failed'
+    note.textContent = `${el.tagName === 'VIDEO' ? 'Video' : el.getAttribute('alt')?.trim() || 'Image'} could not be loaded from GitHub`
+    el.replaceWith(note)
+  }
+}
 setInterval(() => paintFreshness(state), 30_000)
 
 async function poll() {

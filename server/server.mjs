@@ -1,7 +1,7 @@
 // The local review server: GitHub data through `gh`, diffs from a cache clone, served to the inbox and review pages.
 // Every answer comes from the last known state at once (also after a restart, from disk) while a refresh runs behind it.
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import { dirname, join } from 'node:path'
@@ -11,6 +11,7 @@ import { askClaude, checkout, claudeState, commentsForPrompt, diffForPrompt, inL
 import { cleanUp } from './cleanup.mjs'
 import { definitionFor, openInEditor } from './definition.mjs'
 import { claimMerging } from './filters.mjs'
+import { byteRange, media } from './media.mjs'
 import { stackName } from './names.mjs'
 import { changesFor, commentableLines, diffFor, fileFor, interdiffFor, isCloned, repoDir, syncRefs } from './git.mjs'
 import * as gh from './github.mjs'
@@ -664,7 +665,7 @@ async function cleanUpUnused() {
     const removed = await cleanUp()
     // pages not shown for a week drop out of memory with their files
     for (const [key, r] of resources) if (!r.refreshing && !r.waiters.length && !running.has(key) && !existsSync(stateFile(key))) resources.delete(key)
-    console.log(`cleanup: ${removed.states} saved pages, ${removed.refs} PR refs, clones ${removed.repos.join(', ') || 'none'} removed`)
+    console.log(`cleanup: ${removed.states} saved pages, ${removed.refs} PR refs, ${removed.media} media files, clones ${removed.repos.join(', ') || 'none'} removed`)
   } catch (error) {
     console.error(`cleanup: ${error.message}`)
   }
@@ -677,7 +678,7 @@ setInterval(cleanUpUnused, 24 * 3600_000).unref()
 const HEADERS = {
   'cache-control': 'no-store',
   'content-security-policy':
-    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: https://github.com https://*.githubusercontent.com; media-src https://github.com https://*.githubusercontent.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: https://github.com https://*.githubusercontent.com; media-src 'self' https://github.com https://*.githubusercontent.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'referrer-policy': 'no-referrer',
   'x-content-type-options': 'nosniff',
   'cross-origin-resource-policy': 'same-origin',
@@ -686,6 +687,23 @@ const HEADERS = {
 function send(res, status, body, type = 'application/json') {
   res.writeHead(status, { ...HEADERS, 'content-type': type.startsWith('image/png') ? type : `${type}; charset=utf-8` })
   res.end(type === 'application/json' ? JSON.stringify(body) : body)
+}
+
+// a description's image or video from the disk cache; byte ranges, since WebKit plays a video only through them
+async function sendMedia(req, res, link) {
+  const file = await media(link).catch(error => ({ error: error.message }))
+  if (file.error) return send(res, 502, { error: file.error })
+  // the link carries an expiring signature, so the browser keeps nothing by it: the disk cache does that
+  const headers = { ...HEADERS, 'content-type': file.type, 'accept-ranges': 'bytes' }
+  const range = byteRange(req.headers.range, file.size)
+  if (range === 'invalid') {
+    res.writeHead(416, { ...headers, 'content-range': `bytes */${file.size}` })
+    return res.end()
+  }
+  const [start, end] = range ?? [0, file.size - 1]
+  res.writeHead(range ? 206 : 200, { ...headers, 'content-length': end - start + 1, ...(range && { 'content-range': `bytes ${start}-${end}/${file.size}` }) })
+  if (req.method === 'HEAD' || !file.size) return res.end()
+  createReadStream(file.file, { start, end }).on('error', () => res.destroy()).pipe(res)
 }
 
 function readBody(req, limit) {
@@ -776,6 +794,7 @@ const server = http.createServer(async (req, res) => {
       if (!Array.isArray(titles) || titles.length < 2 || titles.length > 40 || !titles.every(t => typeof t === 'string' && t.length <= 300)) return send(res, 400, { error: 'bad titles' })
       return send(res, 200, { name: await stackName(titles) })
     }
+    if (url.pathname === '/media') return sendMedia(req, res, q.get('u') ?? '')
     if (url.pathname === '/api/notification-read' && req.method === 'POST') {
       const { id } = await readBody(req, 1024)
       if (!/^\d+$/.test(String(id))) return send(res, 400, { error: 'bad id' })

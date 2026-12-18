@@ -1,4 +1,5 @@
-// What no page used for 7 days leaves the disk: its saved state, its PR refs (and the commits only they held), and a clone no PR uses anymore.
+// What no page used for 7 days leaves the disk: its saved state, its PR refs (and the commits only they held), a clone no PR uses anymore
+// and the images and videos no page showed (media.mjs touches a file each time it is shown).
 import { readdir, readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { git } from './git.mjs'
@@ -9,7 +10,15 @@ export const UNUSED = 7 * 24 * 3600_000
 const age = async (file, now) => now - ((await stat(file).catch(() => null))?.mtimeMs ?? 0)
 
 export async function cleanUp(cache = CACHE, now = Date.now()) {
-  const removed = { states: 0, refs: 0, repos: [] }
+  const removed = { states: 0, refs: 0, repos: [], media: 0 }
+  const media = join(cache, 'media')
+  for (const name of await readdir(media).catch(() => [])) {
+    if (name.endsWith('.type')) continue
+    if ((await age(join(media, name), now)) <= UNUSED) continue
+    await rm(join(media, name), { force: true })
+    await rm(join(media, `${name}.type`), { force: true })
+    removed.media++
+  }
   // refs each repository still shows, from the states that stay
   const used = new Map()
   const states = join(cache, 'state')
