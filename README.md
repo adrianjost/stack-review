@@ -77,7 +77,7 @@ That's the only time you need the terminal. Updating takes one click: when there
 | **Drafts** | Drafts, and ready PRs nobody was asked to review yet |
 | **Recently merged** | Loads when you open it |
 
-Every section except Activity is a GitHub search you can change: press <kbd>e</kbd> (see [Make it yours](#make-it-yours)).
+Every section except Activity is a GitHub search you can change, and Activity can be moved anywhere in the list: press <kbd>e</kbd> (see [Make it yours](#make-it-yours)).
 
 ## Keyboard
 
@@ -89,7 +89,7 @@ Shortcuts only fire when you aren't typing in a field.
 
 | Key | Does |
 | --- | --- |
-| <kbd>j</kbd> <kbd>k</kbd> | Move between PRs |
+| <kbd>↑</kbd> <kbd>↓</kbd> or <kbd>j</kbd> <kbd>k</kbd> | Move between PRs (<kbd>↑</kbd> on the first one goes back to the filter) |
 | <kbd>↵</kbd> | Open it |
 | <kbd>f</kbd> or <kbd>/</kbd> | Filter (<kbd>↵</kbd> opens the first match, <kbd>↓</kbd> goes to the list), or open any PR by link |
 | <kbd>s</kbd> | Change this section's sort |

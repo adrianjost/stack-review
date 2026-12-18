@@ -311,6 +311,21 @@ body.inbox-page {
   margin: 8px 0;
 }
 
+/* activity can be moved but not edited: one box across the title, query and option columns */
+.editor-row .editor-fixed {
+  grid-column: 1 / 6;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 8px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 26px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+}
+
 .editor-row label {
   display: inline-flex;
   align-items: center;

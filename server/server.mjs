@@ -229,7 +229,7 @@ async function buildInbox() {
     if (now && !now.unloaded) sections[i] = now
   }
   prefetch(sections.filter(s => s.prefetch).flatMap(s => s.items))
-  const data = { viewer: viewer ?? inbox.data?.viewer, sections: claimMerging(sections), activity: Array.isArray(activity) ? activity : (inbox.data?.activity ?? []), activityError: activity.error, at: Date.now() }
+  const data = { viewer: viewer ?? inbox.data?.viewer, activityAt: config.activityAt ?? 1, sections: claimMerging(sections), activity: Array.isArray(activity) ? activity : (inbox.data?.activity ?? []), activityError: activity.error, at: Date.now() }
   return applyRecent(data, recent)
 }
 
@@ -745,9 +745,11 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/api/inbox') return send(res, 200, await serve(inbox, since, q.get('force') === '1'))
     if (url.pathname === '/api/config' && req.method === 'POST') {
-      const sections = cleanSections((await readBody(req, 64 * 1024)).sections)
+      const body = await readBody(req, 64 * 1024)
+      const sections = cleanSections(body.sections)
       if (!sections) return send(res, 400, { error: 'Each section needs a title and a GitHub search query.' })
-      config = { ...config, sections }
+      const at = Number(body.activityAt)
+      config = { ...config, sections, activityAt: Number.isInteger(at) ? Math.max(0, Math.min(at, sections.length)) : 1 }
       await writeFile(configFile, JSON.stringify(config, null, 2))
       // a refresh already running searches the old sections, so another one follows it
       if (inbox.refreshing) inbox.refreshing.then(() => refresh(inbox))

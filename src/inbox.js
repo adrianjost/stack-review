@@ -296,8 +296,9 @@ function sectionsShown() {
   })
   const notes = (data.activity ?? []).filter(n => (!repoFilter || n.repo === repoFilter) && matches({ ...n, author: '', headRefName: '', labels: [] }))
   const activity = { key: 'activity', title: 'Activity on your work', counted: true, error: data.activityError, total: notes.length, shown: notes.length, rows: notes.map(activityRow) }
-  // activity sits right after the first section: new comments matter about as much as review requests
-  return sections.length ? [sections[0], activity, ...sections.slice(1)] : [activity]
+  // where Edit sections put it; by default right after the first section, as new comments matter about as much as review requests
+  const at = Math.min(data.activityAt ?? 1, sections.length)
+  return [...sections.slice(0, at), activity, ...sections.slice(at)]
 }
 
 // what had keyboard focus in the list, found again after a redraw
@@ -420,7 +421,11 @@ let draft = []
 function renderEditor() {
   $('#editor-rows').innerHTML = draft
     .map(
-      (s, i) => `<div class="editor-row" data-row="${i}">
+      (s, i) => s.activity ? `<div class="editor-row activity-row" data-row="${i}">
+      <span class="editor-fixed"><strong>Activity on your work</strong> <span class="muted">· unread updates on PRs you take part in, from GitHub's notifications</span></span>
+      <button type="button" class="btn icon invisible" data-move-row="${i}" data-step="-1" title="Move up" aria-label="Move section up"${i === 0 ? ' disabled' : ''}>↑</button>
+      <button type="button" class="btn icon invisible" data-move-row="${i}" data-step="1" title="Move down" aria-label="Move section down"${i === draft.length - 1 ? ' disabled' : ''}>↓</button>
+    </div>` : `<div class="editor-row" data-row="${i}">
       <input data-field="title" value="${esc(s.title)}" placeholder="Title" aria-label="Title">
       <input data-field="query" value="${esc(s.query)}" placeholder="is:pr is:open review-requested:@me" aria-label="GitHub search query">
       <label title="Fetch these PRs' code in the background"><input type="checkbox" data-field="prefetch"${s.prefetch ? ' checked' : ''}> Preload</label>
@@ -434,9 +439,17 @@ function renderEditor() {
     .join('')
 }
 
+// the editor lists activity among the sections so it can be moved; it is saved apart, as its place
+const ACTIVITY_AT = 1
+const withActivity = (sections, at = ACTIVITY_AT) => {
+  const rows = sections.map(s => ({ ...s }))
+  rows.splice(Math.min(at, rows.length), 0, { activity: true })
+  return rows
+}
+
 async function openEditor() {
   const config = await api('/api/config')
-  draft = config.sections.map(s => ({ ...s }))
+  draft = withActivity(config.sections, config.activityAt)
   draft.defaults = config.defaults
   $('#editor-error').textContent = ''
   renderEditor()
@@ -558,23 +571,25 @@ document.addEventListener('click', event => {
     document.querySelector('#editor-rows .editor-row:last-child input')?.focus()
   }
   if (act === 'reset-sections') {
-    draft.splice(0, draft.length, ...draft.defaults.map(s => ({ ...s })))
+    draft.splice(0, draft.length, ...withActivity(draft.defaults))
     renderEditor()
   }
   if (act === 'save-sections') {
-    post('/api/config', { sections: draft })
+    const activityAt = draft.findIndex(d => d.activity)
+    const sections = draft.filter(d => !d.activity)
+    post('/api/config', { sections, activityAt })
       .then(() => {
         $('#editor').close()
         // the refresh after it brings new and renamed sections
         // by query, which a rename leaves alone; sections not in the draft go last
-        const rank = section => draft.findIndex(d => d.query.trim() === section.query) >>> 0
+        const rank = section => sections.findIndex(d => d.query.trim() === section.query) >>> 0
         if (data?.sections) {
           // the order and the count and load options show at once
           const options = section => {
-            const d = draft.find(d => d.query.trim() === section.query)
+            const d = sections.find(d => d.query.trim() === section.query)
             return d ? { ...section, showCount: d.showCount !== false, lazy: !!d.lazy } : section
           }
-          data = { ...data, sections: [...data.sections].sort((a, b) => rank(a) - rank(b)).map(options) }
+          data = { ...data, activityAt, sections: [...data.sections].sort((a, b) => rank(a) - rank(b)).map(options) }
           render()
         }
       })
@@ -645,8 +660,17 @@ document.addEventListener('keydown', event => {
     event.preventDefault()
     $('#filter').focus()
   }
-  if (event.key === 'j') moveFocus(1)
-  if (event.key === 'k') moveFocus(-1)
+  // ↑ ↓ or j k, as in GitHub's and Gmail's lists; ↑ past the first row goes back to the filter
+  if (event.key === 'j' || event.key === 'ArrowDown') {
+    event.preventDefault()
+    moveFocus(1)
+  }
+  if (event.key === 'k' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    const first = visibleRows()[0]
+    if (event.key === 'ArrowUp' && first && rowKey(first) === focusKey) $('#filter').focus()
+    else moveFocus(-1)
+  }
   if (event.key === 'r') refreshNow()
   // the sort of the section you are in, else of the first one
   if (event.key === 's') {
