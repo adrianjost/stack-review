@@ -20,6 +20,13 @@ test('returned: changes requested, or approved with open threads', () => {
   assert.equal(FILTERS.returned(pr({ reviewDecision: 'REVIEW_REQUIRED', openThreads: 3 })), false)
 })
 
+test('a fully approved PR with open comments is returned to you, not fully approved', () => {
+  const withThreads = pr({ reviews: [{ login: 'ann', state: 'APPROVED' }], openThreads: 1 })
+  assert.equal(FILTERS['fully-approved'](withThreads), false)
+  assert.equal(FILTERS['partially-approved'](withThreads), false)
+  assert.equal(FILTERS.returned(withThreads), true)
+})
+
 test('approvals count from the reviews when GitHub gives no review decision', () => {
   const approvedNoDecision = pr({ reviewDecision: '', reviews: [{ login: 'ann', state: 'APPROVED' }] })
   assert.equal(FILTERS['fully-approved'](approvedNoDecision), true)

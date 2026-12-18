@@ -6,7 +6,7 @@ const approved = item => [...decided(item).values()].includes('APPROVED')
 const changesRequested = item => item.reviewDecision === 'CHANGES_REQUESTED' || [...decided(item).values()].includes('CHANGES_REQUESTED')
 
 /** Everyone asked has approved: no review is still pending, and only reviewers nobody asked may have merely commented. */
-const fullyApproved = item =>
+const everyoneApproved = item =>
   !item.requested.length && approved(item) && [...decided(item)].every(([who, state]) => state === 'APPROVED' || (state === 'COMMENTED' && !item.asked?.includes(who)))
 
 // ready for review, but nobody was asked and nobody reviewed: still the author's to move on, like a draft
@@ -21,8 +21,9 @@ export const FILTERS = {
   drafts: item => item.isDraft || unasked(item),
   // on its way in: every required check passed and no thread is open (the section's query names the label that queues it)
   merging: item => item.requiredChecks === 'pass' && item.openThreads === 0,
-  'fully-approved': fullyApproved,
-  'partially-approved': item => approved(item) && !fullyApproved(item),
+  // open comments still need you, so those PRs wait in Returned to you instead
+  'fully-approved': item => everyoneApproved(item) && item.openThreads === 0,
+  'partially-approved': item => approved(item) && !everyoneApproved(item),
 }
 
 const APP = /(^|\s)app:([\w-]+)/g
