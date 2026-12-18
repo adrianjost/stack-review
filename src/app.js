@@ -3267,7 +3267,8 @@ document.addEventListener('keydown', event => {
     if (event.key === 'Escape') box?.querySelector('[data-pr-act$="cancel"]')?.click()
     return
   }
-  if (event.target.closest('textarea, input')) {
+  // a field keeps its own keys (Escape closes a select's list, or leaves a field), so nothing below runs from one
+  if (event.target.closest('textarea, input, select')) {
     if (event.target.id === 'summary' && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) sendReview()
     if (event.key === 'Escape' && !$('#submit').hidden) {
       $('#submit').hidden = true
@@ -3288,10 +3289,14 @@ document.addEventListener('keydown', event => {
     return
   }
   if (event.key === 'Escape') {
+    // Escape closes what is open first; with nothing open it goes back to the inbox
+    const open = peek || !$('#submit').hidden || !$('#comments-panel').hidden || picker || !$('#merge').hidden
     if (peek) setPeek(null)
     $('#submit').hidden = true
     $('#comments-panel').hidden = true
     closePicker()
+    if (!open && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) location.href = $('#back').href
+    return
   }
   if (event.metaKey || event.ctrlKey || event.altKey) return
   // letters are where they are on every layout; [ and ] need ⌥ on German and other layouts, so they stay only as extras
@@ -3308,7 +3313,6 @@ document.addEventListener('keydown', event => {
     event.preventDefault()
     document.querySelector(`#header [data-act="${button}"]`)?.click()
   }
-  if (event.key === 'u') location.href = $('#back').href
   if (event.key === 'l') focusLine(document.querySelector(`#diff td.ln[data-line][data-path="${CSS.escape(fileInView ?? '')}"]`) ?? document.querySelector('#diff td.ln[data-line]'))
 })
 

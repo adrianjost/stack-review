@@ -43,7 +43,7 @@ open "/Applications/Stack Review.app"
 - **Merge**: merge, squash or rebase (whatever the repo allows), merge queues, auto-merge (including the PRs below it in a GitHub stack), update the branch. **Close** sits in the PR header next to *Convert to draft*; a closed PR shows **Reopen** there.
 - "Viewed" marks sync with GitHub's.
 - ⌘-click a name in the diff to see where it is declared (holding ⌘ underlines the name under the mouse; a tip says so until you first use it), at the PR's own commit: the app follows the file's imports (relative paths and package.json `imports`) and re-exports. **Open in VS Code** opens the same spot in your own clone, found by its GitHub remote in your usual code folders.
-- Keys: `n`/`p` next or previous PR of the stack (`]`/`[` too), `j`/`k` files, `v` viewed, `l` line cursor (`↑`/`↓`, `⇧` for a range, `↵` comments), `c` comments, `r` review, `a` Ask Claude, `u` inbox.
+- Keys: `n`/`p` next or previous PR of the stack (`]`/`[` too), `j`/`k` files, `v` viewed, `l` line cursor (`↑`/`↓`, `⇧` for a range, `↵` comments), `c` comments, `r` review, `a` Ask Claude, `esc` back to the inbox (once nothing else is open to close, and not from a text field or menu).
 
 **Windows**: ⌘-click a link to open it in a new window; ⌘⇧I goes to the inbox; links to GitHub and CI logs open in your browser.
 
