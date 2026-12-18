@@ -10,6 +10,7 @@ import { applyRecent } from './recent.mjs'
 import { askClaude, checkout, claudeState, commentsForPrompt, diffForPrompt, inLane, installClaude, parseNotes, signIn } from './ai.mjs'
 import { cleanUp } from './cleanup.mjs'
 import { definitionFor, openInEditor } from './definition.mjs'
+import { claimMerging } from './filters.mjs'
 import { stackName } from './names.mjs'
 import { changesFor, commentableLines, diffFor, fileFor, interdiffFor, isCloned, repoDir, syncRefs } from './git.mjs'
 import * as gh from './github.mjs'
@@ -49,6 +50,7 @@ const hasToken = value => {
 const DEFAULT_SECTIONS = [
   { title: 'Needs your review', query: 'is:pr is:open review-requested:@me archived:false sort:updated-desc', prefetch: true },
   // app: filters run on GitHub's results, for what its search can't say (see server/filters.mjs)
+  { title: 'Merging', query: 'is:pr is:open author:@me draft:false label:"merge when ready" archived:false sort:updated-desc app:merging' },
   { title: 'Returned to you', query: 'is:pr is:open author:@me draft:false archived:false sort:updated-desc app:returned' },
   // not review:approved: GitHub's search sees no approval on a branch that requires none, so the reviews decide (app:)
   { title: 'Fully approved', query: 'is:pr is:open author:@me draft:false archived:false sort:updated-desc app:fully-approved' },
@@ -207,7 +209,7 @@ async function buildInbox() {
     if (now && !now.unloaded) sections[i] = now
   }
   prefetch(sections.filter(s => s.prefetch).flatMap(s => s.items))
-  const data = { viewer: viewer ?? inbox.data?.viewer, sections, activity: Array.isArray(activity) ? activity : (inbox.data?.activity ?? []), activityError: activity.error, at: Date.now() }
+  const data = { viewer: viewer ?? inbox.data?.viewer, sections: claimMerging(sections), activity: Array.isArray(activity) ? activity : (inbox.data?.activity ?? []), activityError: activity.error, at: Date.now() }
   return applyRecent(data, recent)
 }
 
@@ -216,7 +218,7 @@ async function loadSection(query) {
   const section = config.sections.find(s => s.query === query)
   const put = found => {
     if (!isOpen(query) || !inbox.data?.sections) return
-    publish(inbox, applyRecent({ ...inbox.data, sections: inbox.data.sections.map(s => (s.query === query ? { ...found, unloaded: false } : s)) }, recent))
+    publish(inbox, applyRecent({ ...inbox.data, sections: claimMerging(inbox.data.sections.map(s => (s.query === query ? { ...found, unloaded: false } : s))) }, recent))
   }
   // GitHub takes seconds for 50 PRs with their reviews: the first 10 show first, with only the stacks already known
   const search = async (first, fetchLists) => {

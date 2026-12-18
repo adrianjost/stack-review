@@ -14,11 +14,24 @@ export const FILTERS = {
   returned: item => changesRequested(item) || (approved(item) && item.openThreads > 0),
   // no approval and no changes requested yet
   waiting: item => !approved(item) && !changesRequested(item),
+  // on its way in: every required check passed and no thread is open (the section's query names the label that queues it)
+  merging: item => item.requiredChecks === 'pass' && item.openThreads === 0,
   'fully-approved': fullyApproved,
   'partially-approved': item => approved(item) && !fullyApproved(item),
 }
 
 const APP = /(^|\s)app:([\w-]+)/g
+
+/** PRs a merging section shows leave every other section, so each PR has one place. */
+export function claimMerging(sections) {
+  const claimed = new Set(sections.filter(s => /(^|\s)app:merging(\s|$)/.test(s.query)).flatMap(s => s.items.map(i => `${i.repo}#${i.number}`)))
+  if (!claimed.size) return sections
+  return sections.map(s => {
+    if (/(^|\s)app:merging(\s|$)/.test(s.query)) return s
+    const items = s.items.filter(i => !claimed.has(`${i.repo}#${i.number}`))
+    return items.length === s.items.length ? s : { ...s, items, count: Math.max(0, (s.count ?? 0) - (s.items.length - items.length)) }
+  })
+}
 
 /** The query to send to GitHub, and the app filters it named. */
 export function splitQuery(query) {

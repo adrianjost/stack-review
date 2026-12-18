@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { FILTERS, splitQuery } from '../server/filters.mjs'
+import { claimMerging, FILTERS, splitQuery } from '../server/filters.mjs'
 
 const pr = (over = {}) => ({ author: 'me', requested: [], asked: [], reviews: [], openThreads: 0, reviewDecision: 'APPROVED', ...over })
 
@@ -34,4 +34,19 @@ test('splitQuery takes app filters out of the GitHub query and refuses unknown o
   assert.equal(search, 'is:pr author:@me')
   assert.equal(filters.length, 1)
   assert.throws(() => splitQuery('is:pr app:nope'), /app:nope/)
+})
+
+test('merging: required checks pass and no thread open; its PRs leave the other sections', () => {
+  assert.equal(FILTERS.merging(pr({ requiredChecks: 'pass' })), true)
+  assert.equal(FILTERS.merging(pr({ requiredChecks: 'pass', openThreads: 1 })), false)
+  assert.equal(FILTERS.merging(pr({ requiredChecks: 'pending' })), false)
+  assert.equal(FILTERS.merging(pr({})), false)
+  const a = { repo: 'o/r', number: 1 }
+  const b = { repo: 'o/r', number: 2 }
+  const [merging, approved, other] = claimMerging([
+    { query: 'is:pr app:merging', items: [a], count: 1 },
+    { query: 'is:pr app:fully-approved', items: [a, b], count: 2 },
+    { query: 'is:pr', items: [b], count: 7 },
+  ])
+  assert.deepEqual([merging.items, approved.items, approved.count, other.count], [[a], [b], 1, 7])
 })

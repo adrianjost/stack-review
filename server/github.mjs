@@ -2,7 +2,7 @@
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { splitQuery } from './filters.mjs'
+import { FILTERS, splitQuery } from './filters.mjs'
 
 export const APP = join(homedir(), 'Library/Application Support/stack-review')
 export const CACHE = join(homedir(), 'Library/Caches/stack-review')
@@ -93,7 +93,11 @@ export async function searchSections(sections, pageSize = 50) {
     ),
   )
   if (results.every(r => r.error)) throw new Error(results[0].error)
-  const failing = await recheckFailing(results.flatMap(r => r.search?.nodes ?? []))
+  const [failing, required] = await Promise.all([
+    recheckFailing(results.flatMap(r => r.search?.nodes ?? [])),
+    // only a merging section needs to know which checks are required, which costs a query per PR
+    requiredChecks(results.flatMap((r, i) => (parts[i].filters?.includes(FILTERS.merging) ? (r.search?.nodes ?? []) : []))),
+  ])
   return {
     viewer: results.find(r => r.viewer)?.viewer,
     sections: sections.map((s, i) => {
@@ -102,6 +106,7 @@ export async function searchSections(sections, pageSize = 50) {
         .filter(n => n?.number)
         .map(listItem)
         .map(item => (failing.has(item.id) ? { ...item, ci: failing.get(item.id) } : item))
+        .map(item => (required.has(item.id) ? { ...item, requiredChecks: required.get(item.id) } : item))
         .filter(item => filters.every(f => f(item)))
       // shortcut: app filters see only GitHub's first 50 results; page the search if a base query finds more
       return { ...s, error: results[i].error, count: filters.length ? items.length : (results[i].search?.issueCount ?? 0), items }
@@ -120,6 +125,26 @@ async function recheckFailing(nodes) {
   ).catch(() => null)
   return new Map(
     (result?.nodes ?? []).filter(Boolean).map(pr => [pr.id, rollupState(latestChecks((pr.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? []).map(toCheck)))]),
+  )
+}
+
+/** pass, fail or pending for each PR's required checks (newest runs only); a PR with none required passes. */
+async function requiredChecks(nodes) {
+  // node ids go into the query text, because isRequired takes the PR as a literal argument
+  const ids = [...new Set(nodes.map(n => n?.id).filter(id => /^[\w=-]+$/.test(id ?? '')))]
+  if (!ids.length) return new Map()
+  const fields = id =>
+    `commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename ` +
+    `... on CheckRun{name status conclusion isRequired(pullRequestId:"${id}") checkSuite{workflowRun{databaseId workflow{name}}}} ` +
+    `... on StatusContext{context state isRequired(pullRequestId:"${id}")}}}}}}}`
+  const result = await gql(`query{${ids.map((id, i) => `p${i}:node(id:"${id}"){... on PullRequest{${fields(id)}}}`).join(' ')}}`).catch(() => null)
+  return new Map(
+    ids.map((id, i) => {
+      const contexts = result?.[`p${i}`]?.commits?.nodes[0]?.commit.statusCheckRollup?.contexts.nodes
+      if (!contexts) return [id, 'pending']
+      const state = rollupState(latestChecks(contexts.map(toCheck)).filter(c => c.required))
+      return [id, { SUCCESS: 'pass', FAILURE: 'fail' }[state] ?? 'pending']
+    }),
   )
 }
 
