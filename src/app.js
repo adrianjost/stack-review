@@ -5,7 +5,7 @@ import { codeRuns, inCode, indentUnit, shiftLines } from './code-edit.js'
 import { sharedPrefix, withoutPrefix } from './titles.js'
 import './find.js'
 import { showFreshness } from './freshness.js'
-import { addStone, celebrate } from './otto.js'
+import { addStone, celebrate, ottoImg } from './otto.js'
 import { linkKey, rememberSize, sizeOf } from './media-size.js'
 
 const query = new URLSearchParams(location.search)
@@ -1196,10 +1196,35 @@ function renderStack() {
       .join('')
 }
 
+// Otto at the foot of the sidebar keeps an eye on how far through the files you are
+function paintOtto(viewed, total) {
+  const otto = $('#otto')
+  otto.hidden = !total
+  if (!total) return
+  // your own PR gets no review from you, so r has nothing to finish there
+  const line = viewed === total ? (selectedRow()?.pr?.viewerDidAuthor ? 'Every file viewed. Nice work!' : 'Every file viewed. Press r to finish your review.')
+    : !viewed ? 'Reading along with you. Press v when a file is done.'
+    : viewed * 2 >= total ? 'More than halfway there!'
+    : 'Good start, keep going.'
+  const html = `${ottoImg(viewed === total ? 'celebrate' : 'reviewing')}<span>${esc(line)}</span>`
+  // unchanged, he is left alone, so a repaint does not cut his hop short
+  if (otto.dataset.shown === html) return
+  otto.dataset.shown = html
+  otto.innerHTML = html
+}
+
+$('#otto').addEventListener('click', () => {
+  const img = $('#otto .otto')
+  img?.classList.remove('hop')
+  void img?.offsetWidth
+  img?.classList.add('hop')
+})
+
 function renderSidebar() {
   renderChecks()
   const viewedCount = files.filter(isViewed).length
   $('#files-progress').textContent = files.length ? `${viewedCount} / ${files.length} viewed` : ''
+  paintOtto(viewedCount, files.length)
   $('#files-section').hidden = !files.length
   $('#files').innerHTML = files
     .map(file => {
@@ -1399,7 +1424,10 @@ DOMPurify.addHook('afterSanitizeAttributes', node => {
 // The space is held at the size the file had last time, or by a placeholder until it first loads.
 function viaMediaCache(node, src) {
   const key = linkKey(src)
-  node.setAttribute('src', `/media?${new URLSearchParams({ u: src, t: token })}`)
+  // with only its metadata WebKit paints no frame (a blank box with a play button): the #t= start makes it fetch
+  // and show the first moment as the poster, a small range request to the cache
+  const video = node.tagName === 'VIDEO' || node.tagName === 'SOURCE'
+  node.setAttribute('src', `/media?${new URLSearchParams({ u: src, t: token })}${video ? '#t=0.1' : ''}`)
   if (node.tagName === 'SOURCE') return
   node.dataset.media = key
   if (node.tagName === 'VIDEO') node.setAttribute('preload', 'metadata')
@@ -3475,6 +3503,8 @@ async function poll() {
       if (!stackRows().length) $('#notice').textContent = serverNotice() || 'Loading this pull request from GitHub…'
       // Otto reads along only while there is nothing to show yet
       $('#otto-loading').hidden = !!stackRows().length || !!state.error
+      // the side column, tip and footer have nothing to say yet, and alone the side column slides to the left
+      document.body.classList.toggle('loading', !stackRows().length)
       deferred = { restarted: restarted || !!deferred?.restarted, threadsWere: deferred?.threadsWere ?? threadsWere }
       flushState()
     } catch {

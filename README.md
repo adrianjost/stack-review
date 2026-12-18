@@ -24,7 +24,7 @@
 - 📥 **An inbox that sorts itself.** What needs your review, what came back to you, what is approved, what is about to merge.
 - ⌨️ **Every action has a key.** And they're letters, so they sit in the same place on a German keyboard as on a US one.
 - 🤖 **Ask Claude about the code** (optional). It reads the PR, answers your questions and never posts anything.
-- 🦦 **Otto.** He naps when nothing waits for your review, reads along while a PR loads and cheers when you approve.
+- 🦦 **Otto.** He naps when nothing waits for your review, reads along while you review and cheers when you approve.
 
 ## Install in a minute
 
@@ -129,13 +129,13 @@ Press <kbd>a</kbd> while reviewing a PR to ask [Claude Code](https://claude.com/
   <tr>
     <td align="center"><img src="src/otto/hello.png" height="90" alt="" /><br />Says hi in the inbox</td>
     <td align="center"><img src="src/otto/nap.png" height="70" alt="" /><br />Naps when nothing<br />waits for your review</td>
-    <td align="center"><img src="src/otto/reviewing.png" height="90" alt="" /><br />Reads along while<br />a PR loads</td>
+    <td align="center"><img src="src/otto/reviewing.png" height="90" alt="" /><br />Reads along while<br />you review</td>
     <td align="center"><img src="src/otto/celebrate.png" height="90" alt="" /><br />Cheers your<br />approvals</td>
     <td align="center"><img src="src/otto/gift.png" height="80" alt="" /><br />Brings What's new<br />after an update</td>
   </tr>
 </table>
 
-He also counts the reviews you send each day. Click him and he has something to say.
+While you review, he sits under the files and keeps track of how many you've viewed. In the inbox he counts the reviews you send each day. Click him and he has something to say.
 
 ## Make it yours
 

@@ -1850,6 +1850,12 @@ main {
   height: auto;
 }
 
+/* until its first frame is in, a video is a dark screen, not a white box */
+.markdown video {
+  background: #0d1117;
+  border-radius: 6px;
+}
+
 /* a description image or video seen for the first time holds this much room until it loads */
 .markdown .media-pending {
   width: min(100%, 480px);
@@ -3879,6 +3885,49 @@ body.cmd-held .peek td.peek-code {
 }
 
 /* Otto the otter, the mascot */
+
+/* Otto at the foot of a sidebar, in the inbox and while reviewing */
+.otto-spot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  margin-top: 20px;
+  padding: 8px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+  text-align: center;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.otto-spot:hover {
+  background: var(--selected);
+}
+
+.otto-spot .otto {
+  max-width: 156px;
+  max-height: 112px;
+}
+
+/* the review sidebar is narrower and busier: a smaller Otto */
+#sidebar .otto-spot .otto {
+  max-width: 120px;
+  max-height: 88px;
+}
+
+/* nothing to show yet: Otto and the notice in the middle say so */
+body.loading .pr-side,
+body.loading #def-tip,
+body.loading .page-footer {
+  display: none;
+}
+
 .otto {
   display: block;
   object-fit: contain;

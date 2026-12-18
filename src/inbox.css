@@ -637,34 +637,6 @@ kbd.keys {
   text-align: center;
 }
 
-/* Otto at the foot of the sidebar */
-.otto-spot {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  width: 100%;
-  margin-top: 20px;
-  padding: 8px;
-  font: inherit;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--muted);
-  text-align: center;
-  background: none;
-  border: 0;
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.otto-spot:hover {
-  background: var(--selected);
-}
-
-.otto-spot .otto {
-  max-width: 156px;
-  max-height: 112px;
-}
 
 .whats-new-head {
   display: flex;
