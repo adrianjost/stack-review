@@ -1077,6 +1077,7 @@ div.hl-edit textarea::selection {
 .viewed-toggle kbd,
 .side-head kbd,
 .keys kbd,
+#welcome kbd,
 .def-hint kbd,
 kbd.keys {
   display: inline-block;

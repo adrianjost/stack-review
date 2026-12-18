@@ -55,6 +55,28 @@
         </div>
       </form>
     </dialog>
+    <dialog id="welcome" aria-labelledby="welcome-title">
+      <form method="dialog">
+        <div class="whats-new-head">
+          <img class="otto" src="otto/hello.png" alt="" width="112" height="112" />
+          <div>
+            <h2 id="welcome-title">Welcome to Stack Review!</h2>
+            <p class="muted">I'm Otto. Here's the whole tour, it takes ten seconds.</p>
+          </div>
+        </div>
+        <ul>
+          <li><span class="change-emoji" aria-hidden="true">📥</span><span>Your PRs are already sorted, with what needs your review first. Each section is a GitHub search you can change <span class="nobr">with <kbd>e</kbd>.</span></span></li>
+          <li><span class="change-emoji" aria-hidden="true">🥞</span><span>Press <kbd>↵</kbd> on a PR to open it with its whole stack. Review it bottom-up: <span class="nobr"><kbd>n</kbd> goes</span> to the next PR.</span></li>
+          <li><span class="change-emoji" aria-hidden="true">💬</span><span>Click a line number to comment. Comments wait in a pending review until you send it <span class="nobr">with <kbd>r</kbd>.</span></span></li>
+          <li><span class="change-emoji" aria-hidden="true">⌨️</span><span><kbd>j</kbd> <kbd>k</kbd> move, <kbd>esc</kbd> brings you back here. Every action has a letter.</span></li>
+          <li><span class="change-emoji" aria-hidden="true">🤖</span><span>Curious about some code? Press <kbd>a</kbd> in a PR to ask Claude. It never posts anything.</span></li>
+        </ul>
+        <div class="editor-actions">
+          <span class="spacer"></span>
+          <button class="btn primary" value="ok" autofocus>Let's review</button>
+        </div>
+      </form>
+    </dialog>
     <script src="inbox.js"></script>
   </body>
 </html>

@@ -70,6 +70,7 @@ const blocksOf = items => {
 }
 let focusKey = ''
 // items updated before the first visit count as seen, so day one doesn't start with everything unread
+const firstVisit = stored('inbox-seen-since', null) === null
 const seenSince = stored('inbox-seen-since', null) ?? (store('inbox-seen-since', Date.now()), Date.now())
 
 // a bare number opens in the repository picked above, else the one most of the inbox is in
@@ -715,6 +716,8 @@ function showWhatsNew({ version, releases }, all) {
 
 $('#whats-new').addEventListener('close', () => post('/api/whats-new', {}).catch(() => {}))
 api('/api/whats-new').then(news => showWhatsNew(news, false), () => {})
+// the first inbox ever: Otto gives the ten-second tour (a fresh install has no What's new to show)
+if (firstVisit) $('#welcome').showModal()
 
 /* Otto in the sidebar: naps when nothing waits for your review, counts today's reviews, says something when clicked */
 

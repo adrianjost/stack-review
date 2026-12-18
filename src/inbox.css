@@ -575,7 +575,8 @@ kbd.keys {
 }
 
 /* what's new after an update: the releases since the last one shown */
-#whats-new {
+#whats-new,
+#welcome {
   width: min(640px, 94vw);
   max-height: 80vh;
   color: var(--text);
@@ -585,11 +586,13 @@ kbd.keys {
   box-shadow: var(--shadow);
 }
 
-#whats-new::backdrop {
+#whats-new::backdrop,
+#welcome::backdrop {
   background: rgba(0, 0, 0, 0.4);
 }
 
-#whats-new h2 {
+#whats-new h2,
+#welcome h2 {
   margin: 0 0 8px;
   font-size: 16px;
 }
@@ -605,20 +608,23 @@ kbd.keys {
 }
 
 /* Got it stays in view under a long list */
-#whats-new .editor-actions {
+#whats-new .editor-actions,
+#welcome .editor-actions {
   position: sticky;
   bottom: -16px;
   padding: 12px 0 16px;
   background: var(--bg);
 }
 
-#whats-new ul {
+#whats-new ul,
+#welcome ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-#whats-new li {
+#whats-new li,
+#welcome li {
   display: flex;
   gap: 8px;
   padding: 3px 0;
@@ -667,6 +673,31 @@ kbd.keys {
   margin-bottom: 4px;
 }
 
-#whats-new .whats-new-head h2 {
+#whats-new .whats-new-head h2,
+#welcome .whats-new-head h2 {
   margin: 0;
+}
+
+#welcome .nobr {
+  white-space: nowrap;
+}
+
+#welcome kbd {
+  margin: 0 1px;
+}
+
+#welcome .whats-new-head h2 {
+  font-size: 18px;
+}
+
+#welcome .whats-new-head p {
+  margin: 2px 0 0;
+}
+
+#welcome ul {
+  margin: 12px 0 4px;
+}
+
+#welcome li {
+  padding: 5px 0;
 }
