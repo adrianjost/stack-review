@@ -13,6 +13,7 @@ import { definitionFor, openInEditor } from './definition.mjs'
 import { claimMerging } from './filters.mjs'
 import { byteRange, media } from './media.mjs'
 import { stackName } from './names.mjs'
+import { upload } from './upload.mjs'
 import { changesFor, commentableLines, diffFor, fileFor, interdiffFor, isCloned, repoDir, syncRefs } from './git.mjs'
 import * as gh from './github.mjs'
 import { APP, CACHE } from './github.mjs'
@@ -807,6 +808,7 @@ const server = http.createServer(async (req, res) => {
     const repo = q.get('repo') ?? ''
     const number = Number(q.get('pr'))
     if (!REPO.test(repo) || !Number.isInteger(number) || number < 1) return send(res, 400, { error: 'repo and pr are required' })
+    if (url.pathname === '/upload' && req.method === 'POST') return send(res, 200, await upload(req, repo, q.get('name')))
     const r = stack(repo, number)
     if (url.pathname === '/state') return send(res, 200, await serve(r, since, q.get('force') === '1'))
     if (url.pathname === '/open-editor' && req.method === 'POST') {

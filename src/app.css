@@ -4004,3 +4004,42 @@ body.cmd-held .peek td.peek-code {
     transform: translateY(2px);
   }
 }
+
+/* "Paste, drop or click to add images and videos" under every comment box, as on GitHub */
+.attach {
+  display: block;
+  width: 100%;
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  color: var(--muted);
+  background: var(--bg);
+  border: 0;
+  border-top: 1px dashed var(--border-muted);
+  cursor: pointer;
+}
+
+.attach:hover {
+  color: var(--accent);
+}
+
+.attach.failed {
+  color: var(--del);
+}
+
+#submit .attach {
+  padding: 5px 16px;
+  border-bottom: 1px solid var(--border-muted);
+}
+
+/* #submit textarea already draws the line the bar sits on */
+#submit textarea:has(+ .attach) {
+  border-bottom: 0;
+}
+
+.dropping {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}

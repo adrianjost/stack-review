@@ -275,6 +275,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     sheet(alert, for: webView) { completionHandler($0 == .alertFirstButtonReturn) }
   }
 
+  // WKWebView shows no file picker of its own: "click to add files" in a comment box opens this
+  func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+    let panel = NSOpenPanel()
+    panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+    panel.canChooseDirectories = false
+    let done: (NSApplication.ModalResponse) -> Void = { completionHandler($0 == .OK ? panel.urls : nil) }
+    if let window = webView.window { panel.beginSheetModal(for: window, completionHandler: done) } else { done(panel.runModal()) }
+  }
+
   // MARK: menu
 
   @objc func newWindow(_ sender: Any?) { if ready { openWindow(url("/")) } }

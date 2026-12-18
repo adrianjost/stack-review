@@ -60,7 +60,7 @@ That's the only time you need the terminal. Updating takes one click: when there
 1. **The inbox opens.** Your PRs are already sorted into sections (see below). Rows you haven't opened since they changed have a dot. On day one every PR counts as seen, so you start with a clean slate.
 2. **Open a PR** with <kbd>↵</kbd> or a click. To open any other PR, paste its GitHub or Graphite link, or `owner/repo#123`, into the filter and press <kbd>↵</kbd>.
 3. **Read the stack bottom-up.** Its PRs are on the left, files and commits below them. <kbd>j</kbd> <kbd>k</kbd> move through files, and <kbd>v</kbd> marks a file viewed (this syncs with GitHub).
-4. **Comment.** Click a line number, drag over line numbers for a range, or press <kbd>l</kbd> to walk the lines with the keyboard. Comments collect as a pending review, kept on your Mac until you send them.
+4. **Comment.** Click a line number, drag over line numbers for a range, or press <kbd>l</kbd> to walk the lines with the keyboard. Paste, drop or pick screenshots and videos right into any comment box. Comments collect as a pending review, kept on your Mac until you send them.
 5. **Finish with <kbd>r</kbd>:** Comment, Approve or Request changes. Then <kbd>n</kbd> takes you to the next PR, and <kbd>esc</kbd> back to the inbox.
 
 ### What the inbox sections mean
@@ -163,6 +163,7 @@ These filters read the reviews themselves, so they also work on branches that re
 **Review**
 - Split or unified diffs, against the parent PR, the trunk or any earlier push the app has seen (interdiffs included). You can view single commits, and whitespace is hidden by default.
 - Comment on lines, ranges, whole files or a quote from the description. Suggested changes and code blocks get syntax highlighting, and <kbd>Tab</kbd> indents inside them.
+- Attach screenshots and videos to any comment, reply, review or description: paste them, drop them on the box, or click **Paste, drop or click to add images and videos** under it. Images (PNG, JPEG, GIF, SVG) go up to 10 MB, videos (MP4, MOV, WebM) up to 100 MB. They upload the way `gh pr comment --attach` does, so you need write access to the repository.
 - Reply, resolve, edit, delete and react with GitHub's emoji. Most actions show instantly and roll back if GitHub says no.
 - Edit the title and description, labels, reviewers (request, re-request, remove) and draft state. Close and reopen.
 - Checks show required ones first, with logs and **Re-run failed**. Merge, squash or rebase, auto-merge (with the PRs below in a GitHub stack), merge queues and update branch.
@@ -179,7 +180,7 @@ The app looks for a new release every few hours. **Stack Review → Check for Up
 
 ## Your data stays on your Mac
 
-- **What talks to the internet:** GitHub (the API and git fetches through your `gh` login, plus images from GitHub's servers). If you use Ask Claude, your question goes to Anthropic through Claude Code, along with the PR's description, diff and comments and any files Claude opens. **Install Claude Code** downloads it from npm. Nothing else, and there's no tracking.
+- **What talks to the internet:** GitHub (the API, git fetches and the images and videos you attach, all through your `gh` login, plus images from GitHub's servers). If you use Ask Claude, your question goes to Anthropic through Claude Code, along with the PR's description, diff and comments and any files Claude opens. **Install Claude Code** downloads it from npm. Nothing else, and there's no tracking.
 - **Locked to your Mac:** the app's server only listens on `127.0.0.1` and needs a token that only this Mac has.
 - **Tidies up after itself:** clones, saved pages and images that no page used for 7 days are deleted automatically.
 
@@ -212,7 +213,7 @@ STACK_REVIEW_PORT=7790 "/Applications/Stack Review.app/Contents/MacOS/Stack Revi
 - Apple silicon only.
 - Earlier versions of a PR are only the pushes the app has seen.
 - Comments GitHub won't accept on a line (outside the diff's context) go into the review summary instead, and the app says so.
-- No image uploads, @-mention completion or Markdown preview in comments yet. The header links to the PR on GitHub for those.
+- No @-mention completion or Markdown preview in comments yet. The header links to the PR on GitHub for those.
 - Viewed marks sync for the first 100 files of a PR. Repos with more than 1000 open PRs only scan the newest 1000 for stacks.
 
 ## Develop

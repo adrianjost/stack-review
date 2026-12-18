@@ -166,6 +166,9 @@ const api = (path, init) =>
     return res.json()
   })
 
+// under every comment box, as on GitHub; the box also takes pasted and dropped files (see attachFiles)
+const ATTACH = '<button type="button" class="attach" data-attach title="Uploaded to GitHub with your gh sign-in, like gh pr comment --attach">Paste, drop or click to add images and videos</button>'
+
 const newId = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36)
 const ensureIds = list => list.forEach(c => (c.id ??= newId()))
 
@@ -542,7 +545,7 @@ function indentCode(event) {
 function composerBox(composer) {
   const reply = !!composer.replyTo
   return `<div class="composer" data-box="${esc(boxKey(composer))}">
-    ${highlighted(`<textarea placeholder="${`Leave a comment on ${rangeLabel(composer)}…`}">${esc(composer.text ?? '')}</textarea>`, composer.text ?? '', composer)}
+    ${highlighted(`<textarea placeholder="${`Leave a comment on ${rangeLabel(composer)}…`}">${esc(composer.text ?? '')}</textarea>`, composer.text ?? '', composer)}${ATTACH}
     <div class="actions">${composer.side === 'new' && !reply && !isFile(composer) ? '<button class="btn invisible" data-act="suggest" title="Suggest a replacement for the selected lines">± Suggest change</button>' : ''}${reply ? '' : '<button class="btn invisible" data-act="ask-ai" title="Ask Claude Code a question about these lines instead of commenting">Ask Claude</button>'}<span class="spacer"></span>
       <button class="btn" data-act="cancel" title="Esc">Cancel</button>
       <button class="btn" data-act="send-now" title="Post just this comment to GitHub now, without the rest of the review">Add single comment${SEND_KEY}</button>
@@ -690,7 +693,7 @@ function noteBox(thread, inReview) {
   }
   const id = `data-thread="${esc(thread.id)}"`
   return `<div class="composer thread-note" ${id}>
-    ${highlighted(`<textarea placeholder="Reply…">${esc(note.text)}</textarea>`, note.text, thread)}
+    ${highlighted(`<textarea placeholder="Reply…">${esc(note.text)}</textarea>`, note.text, thread)}${ATTACH}
     <div class="actions"><span class="muted hint">Esc to cancel</span>
       <button class="btn" data-thread-act="note-cancel" ${id}>Cancel</button>
       <button class="btn" data-thread-act="note-reply" ${id} title="Post this reply on GitHub now, without the rest of the review">Reply now${SEND_KEY}</button>
@@ -1679,7 +1682,7 @@ function renderDescriptionThreads() {
   })
   if (describing) {
     html += `<div class="composer">${describing.quote ? `<blockquote>${esc(describing.quote)}</blockquote>` : ''}
-      <textarea placeholder="Comment on the PR description (posted in the review text, quoting your selection)…">${esc(describing.text ?? '')}</textarea>
+      <textarea placeholder="Comment on the PR description (posted in the review text, quoting your selection)…">${esc(describing.text ?? '')}</textarea>${ATTACH}
       <div class="actions"><span class="muted hint">Esc to cancel</span>
         <button class="btn" data-act="describe-cancel">Cancel</button>
         <button class="btn" data-act="describe-send" title="Post just this comment to GitHub now, without the rest of the review">Add single comment${SEND_KEY}</button>
@@ -3551,6 +3554,82 @@ restoreDraft()
 $('#back').href = `/?t=${encodeURIComponent(token)}`
 poll()
 
+/* images and videos in comments: pasted, dropped or picked, uploaded by the server with the user's gh (server/upload.mjs) */
+
+const commentArea = el => {
+  const area = el?.closest?.('.composer, [data-draft-box], #submit')?.querySelector('textarea')
+  return area && area.id !== 'ai-input' ? area : null
+}
+const hasFiles = event => [...(event.dataTransfer?.types ?? [])].includes('Files')
+
+// a placeholder goes in at the caret right away, so typing can go on while the file uploads
+async function attachFiles(area, files) {
+  if (!area || !files.length) return
+  const bar = area.closest('.composer, [data-draft-box], #submit').querySelector('.attach')
+  const marks = files.map(file => `![Uploading ${file.name.replace(/[[\]]/g, '')}…]()`)
+  const { selectionStart: from, selectionEnd: to, value } = area
+  const before = from && value[from - 1] !== '\n' ? '\n' : ''
+  area.focus()
+  area.setSelectionRange(from, to)
+  document.execCommand('insertText', false, `${before}${marks.join('\n')}\n`)
+  bar?.classList.remove('failed')
+  if (bar) bar.textContent = `Uploading ${files.length === 1 ? files[0].name : `${files.length} files`}…`
+  const errors = []
+  await Promise.all(files.map(async (file, i) => {
+    const result = await api(`/upload?name=${encodeURIComponent(file.name || 'image.png')}`, { method: 'POST', body: file }).catch(error => ({ error: `Could not upload ${file.name}: ${error.message}` }))
+    if (result.error) errors.push(result.error)
+    // the box may have been drawn again meanwhile, so the placeholder is looked up afresh
+    const target = [...document.querySelectorAll('textarea')].find(a => a.value.includes(marks[i]))
+    if (!target) return
+    const at = target.selectionStart
+    const grow = (result.markdown ?? '').length - marks[i].length - (result.markdown ? 0 : 1)
+    target.value = target.value.replace(result.markdown ? marks[i] : `${marks[i]}\n`, result.markdown ?? '')
+    if (document.activeElement === target) target.setSelectionRange(at + Math.max(grow, -at), at + Math.max(grow, -at))
+    target.dispatchEvent(new Event('input', { bubbles: true }))
+  }))
+  if (!bar) return
+  bar.classList.toggle('failed', !!errors.length)
+  bar.textContent = errors.length ? errors.join(' · ') : 'Paste, drop or click to add images and videos'
+}
+
+const filePicker = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: '.png,.jpg,.jpeg,.gif,.svg,.mp4,.mov,.webm' })
+let pickingFor = null
+filePicker.addEventListener('change', () => {
+  attachFiles(pickingFor, [...filePicker.files])
+  filePicker.value = ''
+})
+document.addEventListener('click', event => {
+  const bar = event.target.closest?.('[data-attach]')
+  if (!bar) return
+  pickingFor = commentArea(bar)
+  filePicker.click()
+})
+document.addEventListener('paste', event => {
+  const area = commentArea(event.target)
+  const files = [...(event.clipboardData?.files ?? [])]
+  if (!area || event.target !== area || !files.length) return
+  event.preventDefault()
+  attachFiles(area, files)
+})
+// a file dropped anywhere else must not replace the page with it
+document.addEventListener('dragover', event => {
+  if (!hasFiles(event)) return
+  event.preventDefault()
+  const box = commentArea(event.target)?.closest('.composer, [data-draft-box], #submit')
+  document.querySelectorAll('.dropping').forEach(el => el !== box && el.classList.remove('dropping'))
+  box?.classList.add('dropping')
+  event.dataTransfer.dropEffect = box ? 'copy' : 'none'
+})
+document.addEventListener('dragleave', event => {
+  if (!event.relatedTarget) document.querySelectorAll('.dropping').forEach(el => el.classList.remove('dropping'))
+})
+document.addEventListener('drop', event => {
+  if (!hasFiles(event)) return
+  event.preventDefault()
+  document.querySelectorAll('.dropping').forEach(el => el.classList.remove('dropping'))
+  attachFiles(commentArea(event.target), [...event.dataTransfer.files])
+})
+
 /* asking Claude Code about the PR: the server runs it read-only on the user's own subscription (server/ai.mjs) */
 
 let chat = { version: -1, messages: [] }
@@ -3862,7 +3941,7 @@ const commentButtons = (kind, c) =>
   (c.canDelete ? `<button class="btn invisible" data-pr-act="delete" data-kind="${kind}" data-id="${esc(c.id)}" title="Delete this comment on GitHub">Delete</button>` : '')
 
 const editBox = (kind, c) =>
-  `<div class="edit-box" data-draft-box>${highlighted(draftField(`edit:${c.id}`, 'Comment', c.body), drafts.get(`edit:${c.id}`), findComment(c.id).thread)}<div class="actions"><span class="error" role="alert"></span>
+  `<div class="edit-box" data-draft-box>${highlighted(draftField(`edit:${c.id}`, 'Comment', c.body), drafts.get(`edit:${c.id}`), findComment(c.id).thread)}${ATTACH}<div class="actions"><span class="error" role="alert"></span>
     <button class="btn" data-pr-act="edit-cancel" data-id="${esc(c.id)}">Cancel</button>
     <button class="btn primary" data-pr-act="edit-save" data-kind="${kind}" data-id="${esc(c.id)}">Save${SAVE_KEY}</button></div></div>`
 
@@ -3910,7 +3989,7 @@ function renderTimeline() {
   section.innerHTML = `<div class="timeline-head"><strong>Conversation</strong><span class="muted">${items.length || 'No comments yet'}</span></div>
     ${earlier ? `<button class="btn invisible timeline-more" data-pr-act="timeline-all">Show ${earlier} earlier</button>` : ''}
     ${shown.map(timelineItem).join('')}
-    <div class="timeline-new" data-draft-box>${draftField(`new:${pr.number}`, 'Leave a comment on this PR')}
+    <div class="timeline-new" data-draft-box>${draftField(`new:${pr.number}`, 'Leave a comment on this PR')}${ATTACH}
       <div class="actions"><span class="error" role="alert"></span><button class="btn primary" data-pr-act="comment-add">Comment${SAVE_KEY}</button></div></div>`
 }
 
@@ -4009,7 +4088,7 @@ async function deleteComment(button) {
 /* title and description */
 
 const prEditor = pr =>
-  `<div class="pr-editor" data-draft-box>${draftField(`title:${pr.number}`, 'Title', pr.title, 'input')}${draftField(`body:${pr.number}`, 'Description (Markdown)', pr.body ?? '')}
+  `<div class="pr-editor" data-draft-box>${draftField(`title:${pr.number}`, 'Title', pr.title, 'input')}${draftField(`body:${pr.number}`, 'Description (Markdown)', pr.body ?? '')}${ATTACH}
     <div class="actions"><span class="error" role="alert"></span><button class="btn" data-pr-act="pr-edit-cancel">Cancel</button><button class="btn primary" data-pr-act="pr-edit-save">Save${SAVE_KEY}</button></div></div>`
 
 function closePrEditor() {
