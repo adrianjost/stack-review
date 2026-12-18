@@ -3476,7 +3476,7 @@ async function poll() {
       flushState()
     } catch {
       $('#connection').className = 'connection offline'
-      $('#connection').title = 'The local review server is not running: start it with stack-review'
+      $('#connection').title = 'The local review server is not running: reopen Stack Review'
       $('#offline-alert').hidden = false
       await new Promise(resolve => setTimeout(resolve, 3000))
     }
