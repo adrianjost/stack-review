@@ -16,7 +16,7 @@ import { changesFor, commentableLines, diffFor, fileFor, interdiffFor, isCloned,
 import * as gh from './github.mjs'
 import { APP, CACHE } from './github.mjs'
 import { laneSvg, layoutStack, prColor, stackPosition } from './stack.mjs'
-import { checkForUpdate, installUpdate, VERSION } from './update.mjs'
+import { checkForUpdate, compareVersions, installUpdate, VERSION } from './update.mjs'
 
 export const PORT = Number(process.env.STACK_REVIEW_PORT) || 7783
 const DIST = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist')
@@ -37,12 +37,29 @@ const GENERATED =
 for (const dir of [APP, join(CACHE, 'state')]) mkdirSync(dir, { recursive: true })
 
 const tokenFile = join(APP, 'token')
+// a token from an earlier run means the app was there before this version
+const installedBefore = existsSync(tokenFile)
 if (!existsSync(tokenFile)) writeFileSync(tokenFile, randomBytes(32).toString('hex'), { mode: 0o600 })
 const token = readFileSync(tokenFile, 'utf8').trim()
 const tokenBytes = Buffer.from(token)
 const hasToken = value => {
   const given = Buffer.from(String(value ?? ''))
   return given.length === tokenBytes.length && timingSafeEqual(given, tokenBytes)
+}
+
+/* what's new */
+
+const seenFile = join(APP, 'seen-version')
+
+/** The releases since the version whose notes were last shown (all of them with `all`); a fresh install has none to show. */
+async function whatsNew(all) {
+  const releases = await readFile(join(DIST, 'changelog.json'), 'utf8').then(JSON.parse, () => [])
+  const mine = releases.filter(r => compareVersions(r.version, VERSION) <= 0)
+  let seen = await readFile(seenFile, 'utf8').then(s => s.trim(), () => '')
+  if (!seen && !installedBefore) await writeFile(seenFile, (seen = VERSION))
+  // updated from a version before this file existed: show this release only
+  seen ||= mine[1]?.version ?? '0'
+  return { version: VERSION, seen, releases: all ? mine : mine.filter(r => compareVersions(r.version, seen) > 0) }
 }
 
 /* settings */
@@ -743,6 +760,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/api/claude' && req.method === 'POST') return send(res, 200, setUpClaude(await readBody(req, 8 * 1024)))
     if (url.pathname === '/api/claude') return send(res, 200, await serve(claude, since, q.get('force') === '1' && !settingUp()))
+    if (url.pathname === '/api/whats-new' && req.method === 'POST') {
+      await writeFile(seenFile, VERSION)
+      return send(res, 200, { ok: true })
+    }
+    if (url.pathname === '/api/whats-new') return send(res, 200, await whatsNew(q.has('all')))
     if (url.pathname === '/api/update' && req.method === 'POST') return send(res, 200, await installUpdate())
     if (url.pathname === '/api/update') {
       const status = await checkForUpdate(url.searchParams.has('force')).catch(error => ({ current: VERSION, error: String(error.message ?? error) }))

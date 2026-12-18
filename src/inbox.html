@@ -13,6 +13,7 @@
       <div class="nav-head"><strong>Inbox</strong><span id="viewer" class="muted"></span></div>
       <div id="nav-list"></div>
       <button class="btn invisible" data-act="edit-sections">Edit sections<kbd aria-hidden="true">e</kbd></button>
+      <button class="btn invisible" data-act="whats-new">What's new</button>
       <p class="keys muted"><kbd>j</kbd><kbd>k</kbd> move between PRs<br /><kbd>↵</kbd> open the PR<br /><kbd>s</kbd> sort its section<br /><kbd>x</kbd> fold its stack or section<br /><kbd>m</kbd> mark activity read</p>
     </aside>
     <main>
@@ -40,6 +41,16 @@
           <span id="editor-error" class="error"></span>
           <button type="button" class="btn" data-act="close-editor">Cancel</button>
           <button type="button" class="btn primary" data-act="save-sections">Save</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="whats-new" aria-labelledby="whats-new-title">
+      <form method="dialog">
+        <h2 id="whats-new-title">What's new</h2>
+        <div id="whats-new-list"></div>
+        <div class="editor-actions">
+          <span class="spacer"></span>
+          <button class="btn primary" value="ok" autofocus>Got it</button>
         </div>
       </form>
     </dialog>

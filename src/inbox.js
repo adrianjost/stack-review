@@ -542,6 +542,7 @@ document.addEventListener('click', event => {
   if (act === 'refresh') refreshNow()
   if (act === 'edit-sections') openEditor()
   if (act === 'close-editor') $('#editor').close()
+  if (act === 'whats-new') api('/api/whats-new?all=1').then(news => showWhatsNew(news, true), () => {})
   if (act === 'add-section') {
     draft.push({ title: '', query: 'is:pr is:open ' })
     renderEditor()
@@ -691,3 +692,24 @@ $('#update').addEventListener('click', async () => {
 
 checkUpdate()
 setInterval(checkUpdate, 3600_000)
+
+/* what's new: after an update, every release since the version whose notes were last shown */
+
+function showWhatsNew({ version, releases }, all) {
+  if (!releases.length) return
+  $('#whats-new-title').textContent = all ? "What's new" : `What's new in Stack Review ${version}`
+  $('#whats-new-list').innerHTML = releases
+    .map(r => {
+      const items = r.changes.length ? r.changes.map(c => {
+        const [, emoji, text] = c.match(/^(\p{Extended_Pictographic}\S*)\s+(.*)$/u) ?? [, '•', c]
+        return `<li><span class="change-emoji" aria-hidden="true">${esc(emoji)}</span><span>${esc(text)}</span></li>`
+      }).join('') : '<li><span class="change-emoji" aria-hidden="true">🔧</span><span>Small fixes</span></li>'
+      const date = r.date ? new Date(r.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : ''
+      return `<section class="release"><h3>${esc(r.version)} <span class="muted">${esc(date)}</span></h3><ul>${items}</ul></section>`
+    })
+    .join('')
+  $('#whats-new').showModal()
+}
+
+$('#whats-new').addEventListener('close', () => post('/api/whats-new', {}).catch(() => {}))
+api('/api/whats-new').then(news => showWhatsNew(news, false), () => {})

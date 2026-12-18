@@ -26,6 +26,7 @@ jobs:
         # only the highest version becomes "latest", which the app updates to: a slower run of an older tag must not take it
         run: |
           highest=$(git tag -l 'v*' --sort=-v:refname | head -1)
-          gh release create "$GITHUB_REF_NAME" build/Stack-Review.zip --title "$GITHUB_REF_NAME" --generate-notes --latest=$([ "$highest" = "$GITHUB_REF_NAME" ] && echo true || echo false)
+          node scripts/changelog.mjs "$GITHUB_REF_NAME" > notes.md
+          gh release create "$GITHUB_REF_NAME" build/Stack-Review.zip --title "$GITHUB_REF_NAME" --notes-file notes.md --latest=$([ "$highest" = "$GITHUB_REF_NAME" ] && echo true || echo false)
         env:
           GH_TOKEN: ${{ github.token }}

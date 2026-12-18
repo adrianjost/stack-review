@@ -573,3 +573,60 @@ kbd.keys {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* what's new after an update: the releases since the last one shown */
+#whats-new {
+  width: min(640px, 94vw);
+  max-height: 80vh;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+#whats-new::backdrop {
+  background: rgba(0, 0, 0, 0.4);
+}
+
+#whats-new h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+#whats-new .release h3 {
+  margin: 16px 0 6px;
+  font-size: 14px;
+}
+
+#whats-new .release h3 .muted {
+  font-weight: normal;
+  font-size: 12px;
+}
+
+/* Got it stays in view under a long list */
+#whats-new .editor-actions {
+  position: sticky;
+  bottom: -16px;
+  padding: 12px 0 16px;
+  background: var(--bg);
+}
+
+#whats-new ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#whats-new li {
+  display: flex;
+  gap: 8px;
+  padding: 3px 0;
+  line-height: 1.45;
+}
+
+.change-emoji {
+  flex: none;
+  width: 1.4em;
+  text-align: center;
+}
