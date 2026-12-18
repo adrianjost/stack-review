@@ -1,6 +1,6 @@
 // Jump to definition without a language server: follow the clicked file's imports (and re-exports) to where a name is declared.
 // shortcut: JS/TS/Vue imports only (relative paths and package.json "imports" like #frontend/*), no tsconfig paths or members like a.b;
-// a name declared in the same file is found in any language. Use a language server if this misses too often.
+// a name declared in the same file is found in any language, the one in scope where it was clicked for brace languages. Use a language server if this misses too often.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, posix } from 'node:path'
@@ -18,6 +18,71 @@ export function declarationLine(text, name) {
   )
   const m = declared.exec(text)
   return m ? text.slice(0, m.index).split('\n').length : 0
+}
+
+/** Where `name` used at `at` ({ line, col }, 1-based line) is declared, by brace scope: the innermost declaration or parameter whose scope holds it. Its 1-based line, or 0. */
+// shortcut: brace languages (JS/TS/Vue and alike) by pattern, no parser: misses nested destructuring and unusual parameter lists; a language server would be exact
+export function scopedLine(text, name, at) {
+  // comments and one-line strings become spaces, so their braces and words don't count and positions stay
+  const code = text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|(["'`])(?:\\.|(?!\1)[^\\\n])*\1/g, m => m.replace(/[^\n]/g, ' '))
+  const lines = code.split('\n')
+  if (!lines[at.line - 1]) return 0
+  const here = lines.slice(0, at.line - 1).reduce((n, l) => n + l.length + 1, 0) + (at.col ?? 0)
+  const pairs = []
+  const open = []
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i]
+    if ('{(['.includes(c)) open.push(pairs.push({ ch: c, open: i, close: code.length, parent: open.at(-1) }) - 1)
+    else if ('})]'.includes(c) && open.length) pairs[open.pop()].close = i
+  }
+  const inside = p => pairs.reduce((best, b, i) => (b.open < p && p < b.close && (best < 0 || b.open > pairs[best].open) ? i : best), -1)
+  const end = i => (i < 0 ? code.length : pairs[i].close)
+  const blockAfter = (from, holder) => {
+    const i = pairs.findIndex(b => b.ch === '{' && b.open >= from && (b.parent ?? -1) === holder)
+    return i >= 0 && /^\s*(=>)?\s*$/.test(code.slice(from, pairs[i].open).replace(/^\s*:[^{;=]*?(?==>|\s*$)/, '')) ? i : -1
+  }
+  // a parameter list: (…) followed by an optional return type and => or {, and not after if/while/…
+  const params = i => {
+    const b = pairs[i]
+    if (b.ch !== '(' || /\b(?:if|while|for|switch|return|typeof|await)\s*$/.test(code.slice(0, b.open))) return false
+    return /^\s*(?::[^;{}=]*?)?\s*(?:=>|\{)/.test(code.slice(b.close + 1)) || /\bdef\s+[\w$]+\s*$/.test(code.slice(0, b.open))
+  }
+  // a parameter's scope: its list and the body after it; an expression body ends with what holds the function
+  const fnScope = (start, holder, from) => {
+    const body = blockAfter(from, holder)
+    return [start, body >= 0 ? pairs[body].close : end(holder)]
+  }
+  const outer = i => (i < 0 ? -1 : (pairs[i].parent ?? -1))
+  const found = []
+  const word = new RegExp(`(?<![\\w$.])${name.replace(/\$/g, '\\$')}(?![\\w$])`, 'g')
+  for (const m of code.matchAll(word)) {
+    const p = m.index
+    const before = code.slice(Math.max(0, p - 60), p)
+    const after = code.slice(p + name.length)
+    let c = inside(p)
+    let scope
+    if (/\b(?:const|let|var|function\*?|class|interface|enum|namespace|def|func|fn|struct|trait)\s+$/.test(before) || (/\btype\s+$/.test(before) && /^\s*[<=]/.test(after))) {
+      scope = c >= 0 && pairs[c].ch === '(' ? fnScope(pairs[c].open, outer(c), pairs[c].close + 1) : [c < 0 ? 0 : pairs[c].open, end(c)]
+    } else if (/^\s*=>/.test(after) && /(?:^|[^\w$.)\]])\s*(?:async\s+)?$/.test(before)) {
+      scope = fnScope(p, c, p + name.length)
+    } else {
+      // destructured: const { name } = …, or ({ name }) => …
+      while (c >= 0 && '{['.includes(pairs[c].ch) && /^\s*[,}\]=]/.test(after) && /[{[,]\s*(?:\.\.\.)?$/.test(before)) {
+        const parent = pairs[c].parent ?? -1
+        if (/\b(?:const|let|var)\s*$/.test(code.slice(0, pairs[c].open))) {
+          scope = [pairs[c].open, end(parent)]
+          break
+        }
+        if (parent < 0 || pairs[parent].ch !== '(') break
+        c = parent
+      }
+      if (!scope && c >= 0 && params(c) && /[(,{[]\s*(?:\.\.\.)?$/.test(before) && /^\s*(?:[?:,)}\]]|=(?![=>]))/.test(after)) scope = fnScope(pairs[c].open, outer(c), pairs[c].close + 1)
+    }
+    if (scope && scope[0] <= here && here <= scope[1]) found.push({ p, size: scope[1] - scope[0] })
+  }
+  // innermost scope first; of equals, the nearest declared before the use
+  found.sort((a, b) => a.size - b.size || (b.p <= here) - (a.p <= here) || (b.p <= here ? b.p - a.p : a.p - b.p))
+  return found.length ? code.slice(0, found[0].p).split('\n').length : 0
 }
 
 /** Each import and re-export of `text`: its module, and the names it binds as [imported, local]. */
@@ -60,10 +125,11 @@ export function resolveImport(spec, from, has, aliases = {}) {
 }
 
 /** Where `name`, as seen in file `path`, is declared: { path, line } (line 1 for a whole module), or undefined. */
-export async function findDefinition(read, has, path, name, aliases, depth = 0) {
+// `at` ({ line, col }) is where the name was clicked in `path`: a declaration in scope there wins, then imports, then any declaration in the file.
+export async function findDefinition(read, has, path, name, aliases, depth = 0, at) {
   const text = await read(path)
   if (text === undefined || depth > 6) return undefined
-  const line = declarationLine(text, name)
+  const line = at ? scopedLine(text, name, at) : declarationLine(text, name)
   if (line) return { path, line }
   const imports = importsOf(text)
   for (const { spec, names, line } of imports)
@@ -83,7 +149,8 @@ export async function findDefinition(read, has, path, name, aliases, depth = 0) 
       const found = await findDefinition(read, has, target, imported === '*' ? name : imported, aliases, depth + 1)
       if (found) return found
     }
-  return undefined
+  const anywhere = at && declarationLine(text, name)
+  return anywhere ? { path, line: anywhere } : undefined
 }
 
 const trees = new Map()
@@ -112,7 +179,9 @@ export async function definitionFor(ctx, repo, query) {
   try {
     aliases = JSON.parse((await read('package.json')) ?? '{}').imports ?? {}
   } catch {}
-  const found = await findDefinition(read, p => files.has(p), from, name, aliases)
+  const line = Number(query.get('line'))
+  const at = line > 0 ? { line, col: Number(query.get('col')) || 0 } : undefined
+  const found = await findDefinition(read, p => files.has(p), from, name, aliases, 0, at)
   if (!found) return { error: `No declaration of ${name} found in this file or its imports.` }
   return { ...found, name, sha, text: await read(found.path), local: !!checkoutOf(repo) }
 }

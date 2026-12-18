@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { declarationLine, findDefinition, importsOf } from '../server/definition.mjs'
+import { declarationLine, findDefinition, importsOf, scopedLine } from '../server/definition.mjs'
 
 const repo = {
   'src/a.ts': 'import { helper as h, type Opts } from "./lib"\nimport Thing from "#frontend/thing"\nimport * as ns from "./lib"\nimport { ref } from "vue"\nconst local = 1\nh(local)',
@@ -30,4 +30,35 @@ test('reads multi-line imports and declarations in other languages', () => {
 test('a type named inside an import list is not its declaration', () => {
   assert.equal(declarationLine('import {\n  type Ref,\n} from "vue"', 'Ref'), 0)
   assert.equal(declarationLine('export type Ref<T> = T', 'Ref'), 1)
+})
+
+test('a name resolves to the declaration in scope where it is used, parameters included', async () => {
+  const text = [
+    'import { path } from "node:path"', // 1
+    'const check = (', // 2
+    '  type: string,', // 3
+    '  path: string,', // 4
+    '): boolean => {', // 5
+    '  if (type === "x" && (path === "a" || path === "b")) return true', // 6
+    '  return false', // 7
+    '}', // 8
+    'function* walk({ path: from, after }) {', // 9
+    '  for (const item of from) {', // 10
+    '    const path = item.path.join(".")', // 11
+    '    yield check(item.type, path, after)', // 12
+    '  }', // 13
+    '  items.map(path => path.x)', // 14
+    '  return path', // 15
+    '}', // 16
+  ].join('\n')
+  const at = (line, name = 'path', nth = 0) => ({ line, col: [...text.split('\n')[line - 1].matchAll(new RegExp(`(?<![\\w$.])${name}(?![\\w$])`, 'g'))][nth].index })
+  assert.equal(scopedLine(text, 'path', at(6)), 4)
+  assert.equal(scopedLine(text, 'path', at(6, 'path', 1)), 4)
+  assert.equal(scopedLine(text, 'type', at(6, 'type')), 3)
+  assert.equal(scopedLine(text, 'path', at(12)), 11)
+  assert.equal(scopedLine(text, 'after', at(12, 'after')), 9)
+  assert.equal(scopedLine(text, 'item', at(12, 'item')), 10)
+  assert.equal(scopedLine(text, 'path', at(14, 'path', 1)), 14)
+  assert.equal(scopedLine(text, 'path', at(15)), 0) // the import's, which findDefinition follows
+  assert.deepEqual(await findDefinition(async () => text, () => false, 'a.ts', 'path', {}, 0, at(15)), { path: 'a.ts', line: 1, external: 'node:path' })
 })

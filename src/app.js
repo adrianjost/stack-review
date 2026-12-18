@@ -778,10 +778,11 @@ function setPeek(next) {
   if (next && next.at.path !== before) rerenderFile(next.at.path)
 }
 
-async function lookUp(at, from, name) {
+// `where` ({ line, col }) is the click in the PR's version of `from`, so a local name resolves to the declaration in scope there
+async function lookUp(at, from, name, where) {
   const asked = { at, name }
   setPeek(asked)
-  const result = await api(`/definition?${new URLSearchParams({ branch: selected, path: from, name })}`).catch(() => ({ error: 'The review server did not answer.' }))
+  const result = await api(`/definition?${new URLSearchParams({ branch: selected, path: from, name, ...where })}`).catch(() => ({ error: 'The review server did not answer.' }))
   if (peek !== asked) return
   setPeek(result.error ? { at, name, error: result.error } : { at, name, result })
   if (!defTip.hidden) tipDone()
@@ -792,15 +793,21 @@ document.addEventListener(
   event => {
     if (!event.metaKey || event.altKey || event.shiftKey || event.ctrlKey) return
     const cell = event.target.closest?.('#diff td.code, .peek td.peek-code')
-    const name = cell && nameAt(event.clientX, event.clientY)
+    const range = cell && nameRangeAt(event.clientX, event.clientY)
+    const name = range?.toString()
     if (!name) return
     event.preventDefault()
     event.stopPropagation()
+    const before = document.createRange()
+    before.setStart(cell, 0)
+    before.setEnd(range.startContainer, range.startOffset)
+    const col = before.toString().length
     const inPeek = cell.closest('.peek')
-    if (inPeek) return lookUp(peek.at, inPeek.dataset.peekPath, name)
+    if (inPeek) return lookUp(peek.at, inPeek.dataset.peekPath, name, { line: cell.previousElementSibling.textContent, col })
     const ln = cell.previousElementSibling?.dataset.line ? cell.previousElementSibling : [...cell.parentElement.querySelectorAll('td.ln[data-line]')].at(-1)
     if (!ln) return
-    lookUp({ path: ln.dataset.path, side: ln.dataset.side, line: Number(ln.dataset.line) }, ln.dataset.path, name)
+    // the server reads the PR's head, so only the new side's line numbers point into it
+    lookUp({ path: ln.dataset.path, side: ln.dataset.side, line: Number(ln.dataset.line) }, ln.dataset.path, name, ln.dataset.side === 'new' ? { line: ln.dataset.line, col } : {})
   },
   true,
 )
