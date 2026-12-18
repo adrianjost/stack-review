@@ -543,7 +543,7 @@ function composerBox(composer) {
   const reply = !!composer.replyTo
   return `<div class="composer" data-box="${esc(boxKey(composer))}">
     ${highlighted(`<textarea placeholder="${`Leave a comment on ${rangeLabel(composer)}…`}">${esc(composer.text ?? '')}</textarea>`, composer.text ?? '', composer)}
-    <div class="actions">${composer.side === 'new' && !reply && !isFile(composer) ? '<button class="btn invisible" data-act="suggest" title="Suggest a replacement for the selected lines">± Suggest change</button>' : ''}${reply ? '' : '<button class="btn invisible" data-act="ask-ai" title="Ask Claude Code about these lines instead of commenting">Ask Claude</button>'}<span class="spacer"></span>
+    <div class="actions">${composer.side === 'new' && !reply && !isFile(composer) ? '<button class="btn invisible" data-act="suggest" title="Suggest a replacement for the selected lines">± Suggest change</button>' : ''}${reply ? '' : '<button class="btn invisible" data-act="ask-ai" title="Ask Claude Code a question about these lines instead of commenting">Ask Claude</button>'}<span class="spacer"></span>
       <button class="btn" data-act="cancel" title="Esc">Cancel</button>
       <button class="btn" data-act="send-now" title="Post just this comment to GitHub now, without the rest of the review">Add single comment${SEND_KEY}</button>
       <button class="btn primary" data-act="save">${composer.existing ? 'Update comment' : pendingCount() ? 'Add review comment' : 'Start a review'}${SAVE_KEY}</button></div>
@@ -3697,6 +3697,7 @@ let chatAbout = null
 function renderChatAbout() {
   const box = $('#ai-lines')
   box.hidden = !chatAbout
+  $('#ai-input').placeholder = chatAbout ? `Ask about ${rangeLabel(chatAbout)}…` : 'Ask about this PR…'
   box.innerHTML = chatAbout ? `<span class="muted">About</span><span class="ai-about">${esc(chatAbout.path.split('/').pop())} · ${esc(rangeLabel(chatAbout))}</span><button class="btn icon invisible" data-act="ai-lines-clear" title="Ask about the whole PR" aria-label="Ask about the whole PR">✕</button>` : ''
 }
 
@@ -3708,7 +3709,9 @@ async function sendQuestion() {
   input.value = ''
   chatAbout = null
   renderChatAbout()
-  if (await ask(question, about)) return
+  // a whole file has no lines to send: its path goes into the question
+  const asked = about && isFile(about) ? ask(`About \`${about.path}\`: ${question}`) : ask(question, about)
+  if (await asked) return
   input.value = question
   chatAbout = about ?? null
   renderChatAbout()
@@ -3734,14 +3737,22 @@ function claudeNoteAct(button) {
   }
 }
 
+// the lines become the chat question's context: you write the question there, and what you had typed comes along
 function askAboutLines(composer) {
   if (!composer) return
-  // the question stays in the comment box until Claude Code is set up
+  // the comment box stays until Claude Code is set up
   if (!claudeReady()) return openChat()
-  const question = composer.text?.trim() || (isFile(composer) ? 'What does this file change, and is anything wrong with it?' : 'What do these lines do, and is anything wrong with them?')
-  const about = isFile(composer) ? undefined : { path: composer.path, side: composer.side, start: composer.start, line: composer.line, code: codeAt(composer) }
+  chatAbout = isFile(composer)
+    ? { kind: 'file', path: composer.path, branch: selected }
+    : { path: composer.path, side: composer.side, start: composer.start, line: composer.line, code: codeAt(composer), branch: selected }
+  const typed = composer.text?.trim()
   closeComposer(composer)
-  ask(isFile(composer) ? `About \`${composer.path}\`: ${question}` : question, about)
+  openChat()
+  renderChatAbout()
+  const input = $('#ai-input')
+  if (typed) input.value = [input.value.trim(), typed].filter(Boolean).join('\n')
+  input.focus()
+  input.setSelectionRange(input.value.length, input.value.length)
 }
 
 // an answer about lines starts a comment on them, any other answer goes into the review's summary; nothing is posted
