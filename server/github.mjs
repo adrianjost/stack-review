@@ -72,6 +72,21 @@ const LIST_FIELDS =
   'latestReviews(first:20){nodes{state author{__typename login avatarUrl(size:40)}}} latestOpinionatedReviews(first:20){nodes{state author{__typename login avatarUrl(size:40)}}} ' +
   'timelineItems(itemTypes:[REVIEW_REQUESTED_EVENT],last:20){nodes{... on ReviewRequestedEvent{createdAt requestedReviewer{... on User{login} ... on Bot{login} ... on Team{name}}}}}'
 
+async function searchPages(q, withViewer, pages, pageSize) {
+  let all
+  let after = null
+  for (let page = 0; page < pages; page++) {
+    const r = await gql(
+      `query($q:String!,$after:String){${withViewer && !page ? 'viewer{login avatarUrl(size:40)} ' : ''}search(query:$q,type:ISSUE,first:${pageSize},after:$after){issueCount pageInfo{hasNextPage endCursor} nodes{... on PullRequest{${LIST_FIELDS}}}}}`,
+      { q, after },
+    )
+    all = all ? { ...all, search: { ...r.search, nodes: [...all.search.nodes, ...r.search.nodes] } } : r
+    if (!r.search.pageInfo.hasNextPage) break
+    after = r.search.pageInfo.endCursor
+  }
+  return all
+}
+
 // one query per section, in parallel: GitHub times out on all of them in one request, and one bad query only blanks its own section
 export async function searchSections(sections, pageSize = 50) {
   const parts = sections.map(s => {
@@ -87,9 +102,9 @@ export async function searchSections(sections, pageSize = 50) {
     sections.map((s, i) =>
       parts[i].error
         ? parts[i]
-        : gql(`query($q:String!){${i === first ? 'viewer{login avatarUrl(size:40)} ' : ''}search(query:$q,type:ISSUE,first:${pageSize}){issueCount nodes{... on PullRequest{${LIST_FIELDS}}}}}`, {
-            q: parts[i].search,
-          }).catch(error => ({ error: error.message })),
+        : // app filters drop results after GitHub counted them, so they need every result, not only the first page
+          // shortcut: stops at 4 pages (200 PRs); raise it if someone's base query finds more
+          searchPages(parts[i].search, i === first, parts[i].filters.length ? 4 : 1, pageSize).catch(error => ({ error: error.message })),
     ),
   )
   if (results.every(r => r.error)) throw new Error(results[0].error)
@@ -108,7 +123,6 @@ export async function searchSections(sections, pageSize = 50) {
         .map(item => (failing.has(item.id) ? { ...item, ci: failing.get(item.id) } : item))
         .map(item => (required.has(item.id) ? { ...item, requiredChecks: required.get(item.id) } : item))
         .filter(item => filters.every(f => f(item)))
-      // shortcut: app filters see only GitHub's first 50 results; page the search if a base query finds more
       return { ...s, error: results[i].error, count: filters.length ? items.length : (results[i].search?.issueCount ?? 0), items }
     }),
   }

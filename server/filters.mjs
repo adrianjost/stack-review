@@ -9,11 +9,16 @@ const changesRequested = item => item.reviewDecision === 'CHANGES_REQUESTED' || 
 const fullyApproved = item =>
   !item.requested.length && approved(item) && [...decided(item)].every(([who, state]) => state === 'APPROVED' || (state === 'COMMENTED' && !item.asked?.includes(who)))
 
+// ready for review, but nobody was asked and nobody reviewed: still the author's to move on, like a draft
+const unasked = item => !item.isDraft && !item.requested.length && !decided(item).size
+
 export const FILTERS = {
   // sent back to you: changes requested, or approved with comments still open
   returned: item => changesRequested(item) || (approved(item) && item.openThreads > 0),
-  // no approval and no changes requested yet
-  waiting: item => !approved(item) && !changesRequested(item),
+  // asked for a review, no approval and no changes requested yet
+  waiting: item => !approved(item) && !changesRequested(item) && !unasked(item),
+  // drafts, and ready PRs nobody was asked to review
+  drafts: item => item.isDraft || unasked(item),
   // on its way in: every required check passed and no thread is open (the section's query names the label that queues it)
   merging: item => item.requiredChecks === 'pass' && item.openThreads === 0,
   'fully-approved': fullyApproved,

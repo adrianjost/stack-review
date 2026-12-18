@@ -75,7 +75,7 @@ const DEFAULT_SECTIONS = [
   { title: 'Fully approved', query: 'is:pr is:open author:@me draft:false archived:false sort:updated-desc app:fully-approved' },
   { title: 'Partially approved', query: 'is:pr is:open author:@me draft:false archived:false sort:updated-desc app:partially-approved' },
   { title: 'Waiting for reviewers', query: 'is:pr is:open author:@me draft:false archived:false sort:updated-desc app:waiting' },
-  { title: 'Drafts', query: 'is:pr is:open author:@me draft:true archived:false sort:updated-desc' },
+  { title: 'Drafts', query: 'is:pr is:open author:@me archived:false sort:updated-desc app:drafts' },
   { title: 'Recently merged', query: 'is:pr author:@me is:merged sort:updated-desc', lazy: true, showCount: false },
 ]
 const configFile = join(APP, 'config.json')

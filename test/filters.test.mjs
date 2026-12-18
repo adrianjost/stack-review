@@ -29,6 +29,15 @@ test('approvals count from the reviews when GitHub gives no review decision', ()
   assert.equal(FILTERS.returned(pr({ reviewDecision: '', reviews: [{ login: 'ann', state: 'CHANGES_REQUESTED' }] })), true)
 })
 
+test('a ready PR nobody was asked to review waits in Drafts, not for reviewers', () => {
+  const unasked = pr({ reviewDecision: '', isDraft: false })
+  const asked = pr({ reviewDecision: '', requested: ['ann'] })
+  const draft = pr({ reviewDecision: '', isDraft: true, requested: ['ann'] })
+  const ownComment = pr({ reviewDecision: '', reviews: [{ login: 'me', state: 'COMMENTED' }] })
+  assert.deepEqual([unasked, asked, draft, ownComment].map(FILTERS.drafts), [true, false, true, true])
+  assert.deepEqual([unasked, asked, ownComment].map(FILTERS.waiting), [false, true, false])
+})
+
 test('splitQuery takes app filters out of the GitHub query and refuses unknown ones', () => {
   const { search, filters } = splitQuery('is:pr app:fully-approved author:@me')
   assert.equal(search, 'is:pr author:@me')
