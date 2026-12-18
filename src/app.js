@@ -2142,22 +2142,34 @@ function saveComposer(composer) {
 
 // head: the commit whose diff was on screen, since the diff is not reloaded while someone types
 const postReview = async (list, { summary = '', event = 'COMMENT' } = {}) => {
-  const result = await runAction({ type: 'review', branch: selected, head: current?.branch === selected ? current.head : undefined, comments: list, summary, event })
-  if (result?.ok) showVerdict(event)
+  const undo = showVerdict(event)
+  const result = await runAction({ type: 'review', branch: selected, head: current?.branch === selected ? current.head : undefined, comments: list, summary, event }).catch(() => null)
+  if (!result?.ok) undo()
   return result
 }
 
-// your review shows in the stack and the reviewers at once; the refresh after it brings GitHub's own state
+// your review shows in the stack and the reviewers before GitHub answers; the refresh after it brings GitHub's own state.
+// Returns what puts the reviewers back if GitHub refuses it.
 function showVerdict(event) {
   const pr = selectedRow()?.pr
-  if (!pr || !state.viewer) return
-  const mine = pr.reviewers?.find(r => r.name === state.viewer)
+  if (!pr || !state.viewer) return () => {}
+  const before = pr.reviewers
+  const mine = before?.find(r => r.name === state.viewer)
   // a comment keeps an earlier approval or change request, as GitHub shows it
   const kept = mine && mine.state !== 'REQUESTED' ? mine.state : 'COMMENTED'
   const verdict = { APPROVE: 'APPROVED', REQUEST_CHANGES: 'CHANGES_REQUESTED' }[event] ?? kept
-  pr.reviewers = [...(pr.reviewers ?? []).filter(r => r !== mine), { ...mine, name: state.viewer, state: verdict }]
+  const avatar = mine?.avatar ?? `https://avatars.githubusercontent.com/${encodeURIComponent(state.viewer)}?s=40`
+  const shown = [...(before ?? []).filter(r => r !== mine), { ...mine, name: state.viewer, state: verdict, avatar }]
+  pr.reviewers = shown
   renderStack()
   renderHeader()
+  return () => {
+    // only if nothing newer replaced it meanwhile
+    if (pr.reviewers !== shown) return
+    pr.reviewers = before
+    renderStack()
+    renderHeader()
+  }
 }
 
 async function sendNow(comment, button) {
