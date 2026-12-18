@@ -64,7 +64,7 @@ export const splitRepo = repo => {
 /* inbox */
 
 const LIST_FIELDS =
-  'number title url isDraft state createdAt updatedAt mergedAt additions deletions headRefName baseRefName isCrossRepository ' +
+  'id number title url isDraft state createdAt updatedAt mergedAt additions deletions headRefName baseRefName isCrossRepository ' +
   'repository{nameWithOwner} author{login avatarUrl(size:40)} reviewDecision ' +
   'labels(first:10){nodes{name color description}} commits(last:1){nodes{commit{statusCheckRollup{state}}}} ' +
   'reviewThreads(first:100){nodes{isResolved}} ' +
@@ -93,21 +93,45 @@ export async function searchSections(sections, pageSize = 50) {
     ),
   )
   if (results.every(r => r.error)) throw new Error(results[0].error)
+  const failing = await recheckFailing(results.flatMap(r => r.search?.nodes ?? []))
   return {
     viewer: results.find(r => r.viewer)?.viewer,
     sections: sections.map((s, i) => {
       const filters = parts[i].filters ?? []
-      const items = (results[i].search?.nodes ?? []).filter(n => n?.number).map(listItem).filter(item => filters.every(f => f(item)))
+      const items = (results[i].search?.nodes ?? [])
+        .filter(n => n?.number)
+        .map(listItem)
+        .map(item => (failing.has(item.id) ? { ...item, ci: failing.get(item.id) } : item))
+        .filter(item => filters.every(f => f(item)))
       // shortcut: app filters see only GitHub's first 50 results; page the search if a base query finds more
       return { ...s, error: results[i].error, count: filters.length ? items.length : (results[i].search?.issueCount ?? 0), items }
     }),
   }
 }
 
+// GitHub's rollup counts a cancelled run that a newer run of the same workflow replaced; only failing PRs can be wrong, so only they are asked again
+async function recheckFailing(nodes) {
+  const ids = [...new Set(nodes.filter(n => ['FAILURE', 'ERROR'].includes(n?.commits?.nodes[0]?.commit.statusCheckRollup?.state)).map(n => n.id))]
+  if (!ids.length) return new Map()
+  const result = await gql(
+    'query($ids:[ID!]!){nodes(ids:$ids){... on PullRequest{id commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename ' +
+      '... on CheckRun{name status conclusion checkSuite{workflowRun{databaseId workflow{name}}}} ... on StatusContext{context state}}}}}}}}}}',
+    { ids },
+  ).catch(() => null)
+  return new Map(
+    (result?.nodes ?? []).filter(Boolean).map(pr => [pr.id, rollupState(latestChecks((pr.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? []).map(toCheck)))]),
+  )
+}
+
+/** The rollup GitHub would show if superseded runs didn't count. */
+export const rollupState = checks =>
+  checks.some(c => c.state === 'fail') ? 'FAILURE' : checks.some(c => c.state === 'pending') ? 'PENDING' : 'SUCCESS'
+
 function listItem(pr) {
   const requested = pr.reviewRequests.nodes.map(r => r.requestedReviewer?.login ?? r.requestedReviewer?.name).filter(Boolean)
   const asked = new Set([...requested, ...pr.timelineItems.nodes.map(e => e.requestedReviewer?.login)])
   return {
+    id: pr.id,
     repo: pr.repository.nameWithOwner,
     number: pr.number,
     title: pr.title,
