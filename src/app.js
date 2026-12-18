@@ -203,8 +203,10 @@ function select(branch) {
   peek = null
   renderStack()
   window.scrollTo(0, 0)
-  renderAll()
-  loadDiff(true)
+  const seen = freshDiff(branch)
+  if (seen) showDiff(seen, true)
+  else renderAll()
+  loadDiff(!seen)
 }
 
 /* parsing */
@@ -1183,7 +1185,7 @@ function renderStack() {
         // what the PR wants from you sits at the right of the title, above the size
         const marks = yourStatus(pr)
         const classes = ['row', row.isTrunk ? 'trunk' : '', row.branch === selected ? 'selected' : ''].join(' ')
-        return `<div class="${classes}" data-branch="${esc(row.branch)}" title="${esc(pr ? `${pr.title}\n${row.branch}` : row.branch)}">${row.lane.replace('>', `><title>${esc(laneTip(row))}</title>`)}<div class="row-text">${marks ? `<div class="row-line">${name}${marks}</div>` : name}${meta ? `<div class="row-meta">${meta}</div>` : ''}</div></div>`
+        return `<div class="${classes}" data-branch="${esc(row.branch)}"${pr ? ' tabindex="0" role="button"' : ''} title="${esc(pr ? `${pr.title}\n${row.branch}` : row.branch)}">${row.lane.replace('>', `><title>${esc(laneTip(row))}</title>`)}<div class="row-text">${marks ? `<div class="row-line">${name}${marks}</div>` : name}${meta ? `<div class="row-meta">${meta}</div>` : ''}</div></div>`
       })
       .join('')
 }
@@ -1197,7 +1199,7 @@ function renderSidebar() {
     .map(file => {
       const at = file.path.lastIndexOf('/')
       const viewed = isViewed(file)
-      return `<div class="file-item${viewed ? ' viewed' : ''}${file.path === fileInView ? ' in-view' : ''}" data-goto="${esc(file.path)}" title="${esc(file.path)}">
+      return `<div class="file-item${viewed ? ' viewed' : ''}${file.path === fileInView ? ' in-view' : ''}" data-goto="${esc(file.path)}" tabindex="0" role="button" title="${esc(file.path)}">
         <span class="check">${viewed ? '✓' : pending.has(file.path) ? '<i class="dot" title="Uncommitted changes"></i>' : ''}</span>
         <span class="name"><span>${at < 0 ? '' : `<span class="muted">${esc(file.path.slice(0, at + 1))}</span>`}${esc(file.path.slice(at + 1))}</span></span>
         <span class="stat"><span class="add">+${file.added}</span> <span class="del">−${file.removed}</span></span></div>`
@@ -1208,7 +1210,7 @@ function renderSidebar() {
   $('#commits').innerHTML = commits
     .map(
       c =>
-        `<div class="commit${c.full === commitView ? ' active' : ''}" data-commit="${esc(c.full ?? '')}" title="${esc(`${c.subject}\n${c.author}, ${timeAgo(c.when)}\nClick to see this commit on its own`)}"><code>${esc(c.sha)}</code><span>${esc(c.subject)}</span></div>`,
+        `<div class="commit${c.full === commitView ? ' active' : ''}" data-commit="${esc(c.full ?? '')}" tabindex="0" role="button" title="${esc(`${c.subject}\n${c.author}, ${timeAgo(c.when)}\nClick to see this commit on its own`)}"><code>${esc(c.sha)}</code><span>${esc(c.subject)}</span></div>`,
     )
     .join('')
   const versions = current?.versions ?? []
@@ -1217,7 +1219,7 @@ function renderSidebar() {
     .toReversed()
     .map(
       v =>
-        `<div class="commit${versionView?.to === v.number ? ' active' : ''}" data-version="${v.number}" title="${esc(`${KIND_TIPS[v.kind] ?? v.kind}\n${v.sha.slice(0, 8)}: click to see what changed in this version`)}"><code>v${v.number}</code><span>${esc(versionDate(v))}</span><span class="muted">${esc(kindLabel(v))}</span></div>`,
+        `<div class="commit${versionView?.to === v.number ? ' active' : ''}" data-version="${v.number}" tabindex="0" role="button" title="${esc(`${KIND_TIPS[v.kind] ?? v.kind}\n${v.sha.slice(0, 8)}: click to see what changed in this version`)}"><code>v${v.number}</code><span>${esc(versionDate(v))}</span><span class="muted">${esc(kindLabel(v))}</span></div>`,
     )
     .join('')
 }
@@ -1722,7 +1724,11 @@ function prDetails(pr) {
   const labels = (pr.labels ?? [])
     .map(l => {
       const color = /^[0-9a-f]{6}$/i.test(l.color) ? l.color : '8b949e'
-      return `<span class="label" data-color="${color}" title="${esc(l.description ?? l.name)}">${esc(l.name)}</span>`
+      const remove =
+        pr.state === 'OPEN'
+          ? `<button class="label-remove" data-act="label-remove" data-number="${pr.number}" data-name="${esc(l.name)}" title="Remove the label ${esc(l.name)}" aria-label="Remove the label ${esc(l.name)}">×</button>`
+          : ''
+      return `<span class="label" data-color="${color}" title="${esc(l.description ?? l.name)}">${esc(l.name)}${remove}</span>`
     })
     .join('')
   const edit = (act, title) =>
@@ -1883,21 +1889,55 @@ function rerenderFile(path) {
 
 /* data */
 
-async function loadDiff(force = false) {
-  if (!selected) return
-  const params = new URLSearchParams({
-    branch: selected,
+// diffs already seen or warmed, by request: switching to a layer shows its diff at once, the server's answer follows
+const diffCache = new Map()
+const diffParams = branch =>
+  new URLSearchParams({
+    branch,
     compare: prefs.compare,
     ws: prefs.whitespace ? '1' : '0',
     uncommitted: { all: '1', committed: '0', only: 'only' }[prefs.uncommitted] ?? '1',
   })
+async function fetchDiff(params) {
+  const result = await api(`/diff?${params}`)
+  diffCache.delete(params.toString())
+  diffCache.set(params.toString(), result)
+  if (diffCache.size > 40) diffCache.delete(diffCache.keys().next().value)
+  return result
+}
+
+// a cached diff still at the head GitHub reports for the PR (a push since makes it stale, so it isn't shown)
+function freshDiff(branch) {
+  const hit = diffCache.get(diffParams(branch).toString())
+  const head = stackRows().find(r => r.branch === branch)?.pr?.head
+  return hit && !hit.error && (!head || hit.head === head) ? hit : null
+}
+
+// once the shown layer is in, the others of the stack load one after another, so switching to them is instant
+let warming = false
+async function warmLayers() {
+  if (warming) return
+  warming = true
+  for (const row of stackRows()) {
+    if (row.pr && row.branch !== selected && !freshDiff(row.branch)) await fetchDiff(diffParams(row.branch)).catch(() => {})
+  }
+  warming = false
+}
+
+async function loadDiff(force = false) {
+  if (!selected) return
   let result
   try {
-    result = await api(`/diff?${params}`)
+    result = await fetchDiff(diffParams(selected))
   } catch {
     return
   }
   if (result.branch && result.branch !== selected) return
+  showDiff(result, force)
+  warmLayers()
+}
+
+function showDiff(result, force) {
   const key = JSON.stringify([result.diff, result.pending, result.error, result.base])
   current = result
   if (!force && key === renderedKey) {
@@ -1981,7 +2021,7 @@ function commentItems(list) {
     html += `<div class="group-head">${esc(branch)}</div>`
     for (const comment of items) {
       jumps.push(comment)
-      html += `<div class="comment-item" data-jump="${jumps.length - 1}">
+      html += `<div class="comment-item" data-jump="${jumps.length - 1}" tabindex="0" role="button">
         <div class="where">${comment.kind === 'thread' ? `${ghBadge(comment.thread?.url)}<span class="muted">reply</span>` : ''}<code>${esc(locationLabel(comment))}</code>
           <button class="btn invisible delete-item" data-remove-at="${jumps.length - 1}" title="Delete this comment">Delete</button></div>
         <div class="text">${esc(comment.kind === 'thread' ? comment.note : comment.text)}</div></div>`
@@ -2000,7 +2040,7 @@ function ghItems(threads) {
       const first = t.comments[0]
       const last = t.comments.at(-1)
       jumps.push({ branch: t.branch, path: t.path, side: t.side, line: threadLine(t), threadId: t.id })
-      html += `<div class="comment-item gh" data-jump="${jumps.length - 1}">
+      html += `<div class="comment-item gh" data-jump="${jumps.length - 1}" tabindex="0" role="button">
         <div class="where">${ghBadge(first?.url)}<code>${esc(t.path)}${t.file ? ' (file)' : `:${threadLine(t)}`}</code>${t.outdated ? '<span class="badge">Outdated</span>' : ''}${
           t.resolved ? '<span class="badge sent">Resolved</span>' : ''
         }<span class="muted">${esc(last?.author ?? '')} · ${esc(timeAgo(Date.parse(last?.createdAt)))}</span></div>
@@ -2158,7 +2198,7 @@ function showVerdict(event) {
   // a comment keeps an earlier approval or change request, as GitHub shows it
   const kept = mine && mine.state !== 'REQUESTED' ? mine.state : 'COMMENTED'
   const verdict = { APPROVE: 'APPROVED', REQUEST_CHANGES: 'CHANGES_REQUESTED' }[event] ?? kept
-  const avatar = mine?.avatar ?? `https://avatars.githubusercontent.com/${encodeURIComponent(state.viewer)}?s=40`
+  const avatar = mine?.avatar ?? myAvatar()
   const shown = [...(before ?? []).filter(r => r !== mine), { ...mine, name: state.viewer, state: verdict, avatar }]
   pr.reviewers = shown
   renderStack()
@@ -2228,30 +2268,50 @@ function refreshThread(thread) {
   renderCommentViews()
 }
 
-async function resolveThread(thread, button) {
+// resolving folds the thread at once; GitHub's answer only matters if it refuses
+async function resolveThread(thread) {
   const resolve = !thread.resolved
-  button.disabled = true
-  button.textContent = resolve ? 'Resolving…' : 'Reopening…'
+  const wasOpen = openResolved.has(thread.id)
+  thread.resolved = resolve
+  openResolved.delete(thread.id)
   threadErrors.delete(thread.id)
+  refreshThread(thread)
   const result = await runAction({ type: 'thread-resolve', threadId: thread.id, resolve, branch: selected }).catch(() => null)
-  if (result?.ok) {
-    thread.resolved = resolve
-    openResolved.delete(thread.id)
-  } else threadErrors.set(thread.id, result ? (result.message ?? 'GitHub refused the change') : 'The review server did not answer')
+  if (result?.ok) return
+  if (thread.resolved === resolve) {
+    thread.resolved = !resolve
+    if (wasOpen) openResolved.add(thread.id)
+  }
+  threadErrors.set(thread.id, result ? (result.message ?? 'GitHub refused the change') : 'The review server did not answer')
   refreshThread(thread)
 }
 
 async function replyOnGitHub(thread, button, body) {
   if (!body) return
-  button.disabled = true
-  button.textContent = 'Posting…'
+  const stand = pendingComment(body)
+  const note = noteAt(thread.id)
+  const branch = selected
+  thread.comments.push(stand)
+  threadNotes = threadNotes.filter(n => n.id !== thread.id)
+  saveDraft()
   threadErrors.delete(thread.id)
+  refreshThread(thread)
   const result = await runAction({ type: 'thread-reply', threadId: thread.id, body }).catch(() => null)
+  const at = thread.comments.indexOf(stand)
   if (result?.ok) {
-    if (result.data?.comment) thread.comments.push(result.data.comment)
-    threadNotes = threadNotes.filter(n => n.id !== thread.id)
-    saveDraft()
-  } else threadErrors.set(thread.id, result ? (result.message ?? 'GitHub refused the reply') : 'The review server did not answer')
+    if (at >= 0 && result.data?.comment) thread.comments.splice(at, 1, result.data.comment)
+  } else {
+    if (at >= 0) thread.comments.splice(at, 1)
+    // the reply goes back into its box, unless a new one was started meanwhile; on the PR it was written on
+    if (selected === branch) {
+      if (note && !noteAt(thread.id)) threadNotes.push(note)
+      saveDraft()
+    } else if (note) {
+      const draft = session.get(`draft:${branch}`) ?? { summary: '', composers: [], describing: null, threadNotes: [] }
+      if (!draft.threadNotes.some(n => n.id === note.id)) session.set(`draft:${branch}`, { ...draft, threadNotes: [...draft.threadNotes, note] })
+    }
+    threadErrors.set(thread.id, result ? (result.message ?? 'GitHub refused the reply') : 'The review server did not answer')
+  }
   refreshThread(thread)
 }
 
@@ -2291,7 +2351,7 @@ function threadAct(button) {
     persistComments()
     refreshThread(thread)
   }
-  if (act === 'resolve') resolveThread(thread, button)
+  if (act === 'resolve') resolveThread(thread)
 }
 
 function insertSuggestion(composer, area) {
@@ -2336,44 +2396,68 @@ function showBusy() {
 }
 
 async function setReady(button) {
-  const key = busyKey(button)
   const ready = button.dataset.ready === 'true'
-  setBusy(key, ready ? 'Marking ready…' : 'Converting…')
-  let text = 'Failed'
-  try {
-    const result = await runAction({ type: 'pr-ready', number: Number(button.dataset.number), ready })
-    if (!result) text = 'No answer'
-    else if (!result.ok) $('#notice').textContent = `GitHub refused the change: ${result.message ?? 'unknown error'}`
-    else text = ready ? 'Ready ✓' : 'Draft ✓'
-  } catch {}
-  setBusy(key, text)
-  setTimeout(() => setBusy(key), 4000)
+  const pr = selectedRow()?.pr
+  if (!pr || pr.number !== Number(button.dataset.number)) return
+  const was = pr.isDraft
+  pr.isDraft = !ready
+  renderHeader()
+  renderStack()
+  showTip($('#header h1'), ready ? 'Ready for review ✓' : 'Draft ✓')
+  const result = await runAction({ type: 'pr-ready', number: pr.number, ready }).catch(() => null)
+  if (result?.ok) return
+  if (pr.isDraft === !ready) {
+    pr.isDraft = was
+    renderHeader()
+    renderStack()
+  }
+  $('#notice').textContent = `GitHub refused the change: ${result?.message ?? 'the review server did not answer'}`
 }
 
+// the review goes on in the background: the dialog closes and the next PR is offered at once;
+// if GitHub refuses, the comments and the summary come back to the PR they were written on
 async function sendReview() {
-  const button = document.querySelector('#submit [data-act="send"]')
   const summary = $('#summary').value.trim()
   const event = document.querySelector('#submit [name="event"]:checked')?.value ?? 'COMMENT'
   if (!comments.length && !summary && event !== 'APPROVE') {
     $('#summary').focus()
     return
   }
-  button.disabled = true
-  button.textContent = 'Submitting…'
+  const branch = selected
+  const list = comments
+  const sending = postReview(list, { summary, event })
   $('#submit-error').textContent = ''
-  const result = await postReview(comments, { summary, event }).catch(() => null)
-  button.disabled = false
-  button.innerHTML = `Submit review${SAVE_KEY}`
-  if (!result?.ok) {
-    $('#submit-error').textContent = `Not submitted, your comments are kept: ${result?.message ?? 'the review server did not answer'}`
-    return
-  }
+  $('#submit').hidden = true
   $('#summary').value = ''
   saveDraft()
   clearComments()
-  $('#submit').hidden = true
-  const moved = result.data?.moved
-  showNextUp(moved ? `Review submitted ✓ (${moved} comment${moved === 1 ? '' : 's'} outside the PR's diff went into the review text)` : 'Review submitted ✓', nextUp())
+  showNextUp('Submitting your review…', nextUp())
+  const result = await sending
+  const here = selected === branch
+  if (result?.ok) {
+    const moved = result.data?.moved
+    const message = moved ? `Review submitted ✓ (${moved} comment${moved === 1 ? '' : 's'} outside the PR's diff went into the review text)` : 'Review submitted ✓'
+    if (here && !$('#next-up').hidden) showNextUp(message, nextUp())
+    else if (moved) $('#notice').textContent = message
+    return
+  }
+  const error = `Not submitted, your comments are kept: ${result?.message ?? 'the review server did not answer'}`
+  const kept = [...list, ...(here ? comments : stored(`comments:${branch}`, []))].sort(byPlace)
+  if (here) {
+    comments = kept
+    persistComments()
+    renderAll()
+    $('#summary').value = summary
+    saveDraft()
+    $('#next-up').hidden = true
+    $('#submit').hidden = false
+    $('#submit-error').textContent = error
+    return
+  }
+  store(`comments:${branch}`, kept.length ? kept : undefined)
+  const draft = session.get(`draft:${branch}`) ?? { composers: [], describing: null, threadNotes: [] }
+  if (summary) session.set(`draft:${branch}`, { ...draft, summary })
+  $('#notice').textContent = `Your review on ${shortBranch(branch)}: ${error}`
 }
 
 // after a review: the next PR up the stack that still waits for you (wrapping to the bottom), else the one right above
@@ -2495,7 +2579,16 @@ function avatar(person) {
   return url ? `<img class="avatar" src="${esc(url)}" alt="">` : '<span class="avatar"></span>'
 }
 
+// the row ↑↓ point at in the reviewer or label picker; ↵ toggles it
+let pickerActive = 0
 function renderPicker() {
+  drawPicker()
+  const rows = [...document.querySelectorAll('#picker .person')]
+  pickerActive = Math.min(pickerActive, Math.max(0, rows.length - 1))
+  rows.forEach((row, i) => row.classList.toggle('active', i === pickerActive))
+}
+
+function drawPicker() {
   const box = $('#picker')
   if (!picker) {
     box.hidden = true
@@ -2595,6 +2688,7 @@ function preloadPickers() {
 }
 
 async function openLabelPicker(button) {
+  pickerActive = 0
   showPicker(button, 'Apply labels', 'Filter labels')
   const number = Number(button.dataset.number)
   const current = new Set((state.rows.find(r => r.pr?.number === number)?.pr?.labels ?? []).map(l => l.name))
@@ -2608,6 +2702,7 @@ async function openLabelPicker(button) {
 }
 
 async function openPicker(button) {
+  pickerActive = 0
   showPicker(button, 'Request up to 15 reviewers', 'Find a user')
   const number = Number(button.dataset.number)
   const pr = state.rows.find(r => r.pr?.number === number)?.pr
@@ -2640,6 +2735,7 @@ async function openPicker(button) {
 // the whole list is here already, so search filters it without asking GitHub
 function searchPicker(query) {
   picker.query = query
+  pickerActive = 0
   renderPicker()
 }
 
@@ -2668,8 +2764,8 @@ async function updateLabels(number, known, add, remove) {
   }
   renderHeader()
   const result = await runAction({ type: 'labels-set', number, add, remove }).catch(() => null)
-  if (!result?.ok && state.version === before.version) {
-    state = before
+  if (!result?.ok) {
+    revertOnPr(before, number, 'labels', l => [...add, ...remove].includes(l.name))
     renderHeader()
   }
   $('#notice').textContent = !result
@@ -2677,6 +2773,19 @@ async function updateLabels(number, known, add, remove) {
     : result.ok
       ? ''
       : `GitHub refused the label change: ${result.message ?? 'unknown error'}`
+}
+
+// a refused change takes back only the entries it touched, so other changes made meanwhile stay
+function revertOnPr(before, number, field, touched) {
+  const old = before.rows.find(r => r.pr?.number === number)?.pr?.[field] ?? []
+  state = {
+    ...state,
+    rows: state.rows.map(row => {
+      if (row.pr?.number !== number) return row
+      const now = (row.pr[field] ?? []).filter(x => !touched(x))
+      return { ...row, pr: { ...row.pr, [field]: [...now, ...old.filter(touched)] } }
+    }),
+  }
 }
 
 async function updateReviewers(number, add, remove) {
@@ -2692,8 +2801,8 @@ async function updateReviewers(number, add, remove) {
   }
   renderHeader()
   const result = await runAction({ type: 'reviewers-set', number, add, remove }).catch(() => null)
-  if (!result?.ok && state.version === before.version) {
-    state = before
+  if (!result?.ok) {
+    revertOnPr(before, number, 'reviewers', r => [...add, ...remove].some(x => x === r.name || x === r.id))
     renderHeader()
   }
   $('#notice').textContent = !result
@@ -2835,10 +2944,13 @@ document.addEventListener('click', event => {
   }
   if (d.act === 'versions') {
     versionsOpen = !versionsOpen
-    return renderHeader()
+    renderHeader()
+    // the header is redrawn, so focus goes to the menu's choice (or back to its button)
+    return document.querySelector(versionsOpen ? '#header .version-menu input:checked' : '#header [data-act="versions"]')?.focus()
   }
   if (d.act === 'comments') {
     renderCommentViews()
+    requestAnimationFrame(() => $('#comments-panel:not([hidden]) .comment-item')?.focus())
     $('#comments-panel').hidden = !$('#comments-panel').hidden
     $('#ai-panel').hidden = true
   }
@@ -2878,6 +2990,7 @@ document.addEventListener('click', event => {
   if (d.act === 'pr-ready') setReady(el)
   if (d.act === 'rerequest') updateReviewers(Number(d.number), [d.name], [])
   if (d.act === 'unrequest') updateReviewers(Number(d.number), [], [d.id])
+  if (d.act === 'label-remove') updateLabels(Number(d.number), [], [], [d.name])
   if (d.act === 'reviewers' || d.act === 'labels') {
     if (picker) closePicker()
     else if (d.act === 'labels') openLabelPicker(el)
@@ -2942,6 +3055,64 @@ document.addEventListener('click', event => {
 
 let drag = null
 
+// commenting without the mouse: l puts the cursor on the first line of the file in view, ↑↓ move it,
+// ⇧↑↓ widen it to a range on that side, ↵ opens the comment box, Esc leaves
+let keyRange = null
+const keyLineRows = cell => [...(cell.closest('.file')?.querySelectorAll('tr') ?? [])].filter(tr => tr.querySelector('td.ln[data-line]'))
+function paintKeyRange() {
+  for (const cell of document.querySelectorAll('#diff td.ln.key-range')) cell.classList.remove('key-range')
+  if (!keyRange) return
+  const from = Math.min(keyRange.start, keyRange.end)
+  const to = Math.max(keyRange.start, keyRange.end)
+  for (const cell of document.querySelectorAll(`#diff td.ln[data-path="${CSS.escape(keyRange.path)}"][data-side="${keyRange.side}"]`)) {
+    const line = Number(cell.dataset.line)
+    if (from <= line && line <= to) cell.classList.add('key-range')
+  }
+}
+function focusLine(cell) {
+  if (!cell) return
+  cell.tabIndex = -1
+  cell.focus({ preventScroll: true })
+  cell.scrollIntoView({ block: 'nearest' })
+}
+function lineKey(event, cell) {
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    const rows = keyLineRows(cell)
+    const at = rows.indexOf(cell.closest('tr'))
+    const step = event.key === 'ArrowDown' ? 1 : -1
+    const here = cellTarget(cell)
+    if (event.shiftKey) {
+      // a range stays on one side of the diff, as a GitHub comment does
+      let i = at + step
+      while (rows[i] && !rows[i].querySelector(`td.ln[data-line][data-side="${here.side}"]`)) i += step
+      const next = rows[i]?.querySelector(`td.ln[data-line][data-side="${here.side}"]`)
+      if (!next) return
+      if (!keyRange || keyRange.path !== here.path || keyRange.side !== here.side) keyRange = { path: here.path, side: here.side, start: here.line, end: here.line }
+      keyRange.end = Number(next.dataset.line)
+      paintKeyRange()
+      return focusLine(next)
+    }
+    keyRange = null
+    paintKeyRange()
+    const row = rows[at + step]
+    return focusLine(row?.querySelector(`td.ln[data-line][data-side="${here.side}"]`) ?? row?.querySelector('td.ln[data-line]'))
+  }
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    const here = cellTarget(cell)
+    const range = keyRange?.path === here.path && keyRange.side === here.side && keyRange.end === here.line ? keyRange : { start: here.line, end: here.line }
+    keyRange = null
+    paintKeyRange()
+    return openComposer({ ...here, start: Math.min(range.start, range.end), line: Math.max(range.start, range.end) })
+  }
+  if (event.key === 'Escape') {
+    keyRange = null
+    paintKeyRange()
+    cell.blur()
+  }
+}
+
 const cellTarget = cell => ({ path: cell.dataset.path, side: cell.dataset.side, line: Number(cell.dataset.line) })
 
 function paintDrag() {
@@ -2993,6 +3164,8 @@ document.addEventListener('change', event => {
   const t = event.target
   if (t.dataset.versionPick) {
     const n = Number(t.value)
+    // the header is redrawn: the radio you moved with the arrows keeps focus
+    requestAnimationFrame(() => document.querySelector(`#header [data-version-pick="${t.dataset.versionPick}"][value="${t.value}"]`)?.focus())
     const view = versionView ?? { from: prefs.compare === 'trunk' ? -1 : 0, to: current?.versions?.at(-1)?.number }
     if (t.dataset.versionPick === 'to') return pickVersions(view.from < 0 && n !== view.to ? 0 : Math.min(view.from, n - 1), n)
     return pickVersions(n, view.to)
@@ -3018,14 +3191,32 @@ document.addEventListener('scroll', event => event.target.matches?.('.hl-edit te
 document.addEventListener('keydown', event => {
   if (event.key === 'Tab' && indentCode(event)) return
   if (event.key === 'Escape' && document.querySelector('.reaction-menu')) {
-    return document.querySelector('.reaction-menu').remove()
+    const id = document.querySelector('.reaction-menu').dataset.id
+    document.querySelector('.reaction-menu').remove()
+    return focusReactButton(id)
   }
   if (event.key === 'Escape' && versionsOpen) {
     versionsOpen = false
-    return renderHeader()
+    renderHeader()
+    return document.querySelector('#header [data-act="versions"]')?.focus()
   }
   if (event.target.closest('#picker input')) {
-    if (event.key === 'Escape') closePicker()
+    const rows = [...document.querySelectorAll('#picker .person')]
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      pickerActive = Math.max(0, Math.min(rows.length - 1, pickerActive + (event.key === 'ArrowDown' ? 1 : -1)))
+      rows.forEach((row, i) => row.classList.toggle('active', i === pickerActive))
+      rows[pickerActive]?.scrollIntoView({ block: 'nearest' })
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      rows[pickerActive]?.click()
+    }
+    if (event.key === 'Escape') {
+      const button = picker?.kind === 'labels' ? 'labels' : 'reviewers'
+      closePicker()
+      document.querySelector(`[data-act="${button}"]`)?.focus()
+    }
     return
   }
   if (event.target.id === 'ai-code' && event.key === 'Enter') return setUp($('#ai-setup [data-do="code"]'))
@@ -3084,6 +3275,18 @@ document.addEventListener('keydown', event => {
     }
     return
   }
+  const lineCell = event.target.closest?.('#diff td.ln[data-line]')
+  if (lineCell && ['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey) return lineKey(event, lineCell)
+  // the sidebar's files, commits and versions, and the comment list, open with Enter or Space
+  if ((event.key === 'Enter' || event.key === ' ') && event.target.matches('[role="button"]:not(button)')) {
+    event.preventDefault()
+    // the sidebar is redrawn by the click: focus goes to the same item again
+    const attr = ['data-branch', 'data-goto', 'data-commit', 'data-version', 'data-jump'].find(a => event.target.hasAttribute(a))
+    const again = attr && `[role="button"][${attr}="${CSS.escape(event.target.getAttribute(attr))}"]`
+    event.target.click()
+    if (again) requestAnimationFrame(() => document.querySelector(again)?.focus())
+    return
+  }
   if (event.key === 'Escape') {
     if (peek) setPeek(null)
     $('#submit').hidden = true
@@ -3105,6 +3308,7 @@ document.addEventListener('keydown', event => {
     document.querySelector(`#header [data-act="${button}"]`)?.click()
   }
   if (event.key === 'u') location.href = $('#back').href
+  if (event.key === 'l') focusLine(document.querySelector(`#diff td.ln[data-line][data-path="${CSS.escape(fileInView ?? '')}"]`) ?? document.querySelector('#diff td.ln[data-line]'))
 })
 
 document.addEventListener('input', event => {
@@ -3516,6 +3720,8 @@ const reactionsRow = c => {
   return pills.join('') ? `<div class="reactions">${pills.join('')}</div>` : ''
 }
 
+const focusReactButton = id => document.querySelector(`[data-pr-act="react-menu"][data-id="${CSS.escape(id)}"]`)?.focus()
+
 function toggleReactionMenu(button) {
   const open = document.querySelector('.reaction-menu')
   open?.remove()
@@ -3551,6 +3757,7 @@ async function toggleReaction(button) {
     ? before.map(r => (r === had ? { ...r, count: r.count + (add ? 1 : -1), mine: add } : r)).filter(r => r.count)
     : [...before, { content, count: 1, mine: true }]
   paint()
+  focusReactButton(id)
   const result = await runAction({ type: 'reaction', subjectId: id, content, add }).catch(() => null)
   if (result?.ok) return
   comment.reactions = before
@@ -3558,7 +3765,13 @@ async function toggleReaction(button) {
   $('#notice').textContent = `GitHub refused the reaction: ${result?.message ?? 'the review server did not answer'}`
 }
 
+const myAvatar = () => `https://avatars.githubusercontent.com/${encodeURIComponent(state.viewer ?? '')}?s=40`
+// what shows for your comment until GitHub has it: plain text, no buttons, since it has no id on GitHub yet
+const pendingComment = body => ({ id: `pending:${Date.now()}`, pending: true, author: state.viewer ?? 'you', avatar: myAvatar(), body, bodyHtml: plainHtml(body), createdAt: new Date().toISOString(), reactions: [] })
+const plainHtml = text => (text.trim() ? `<p>${esc(text).replaceAll('\n', '<br>')}</p>` : '')
+
 const commentButtons = (kind, c) =>
+  c.pending ? '' :
   `<button class="btn invisible react-add" data-pr-act="react-menu" data-id="${esc(c.id)}" title="Add a reaction" aria-label="Add a reaction">${ICONS.smiley}</button>` +
   (c.canEdit && editing?.id !== c.id ? `<button class="btn invisible" data-pr-act="edit" data-id="${esc(c.id)}">Edit</button>` : '') +
   (c.canDelete ? `<button class="btn invisible" data-pr-act="delete" data-kind="${kind}" data-id="${esc(c.id)}" title="Delete this comment on GitHub">Delete</button>` : '')
@@ -3621,11 +3834,20 @@ async function addComment(button) {
   const key = `new:${pr.number}`
   const body = (drafts.get(key) ?? '').trim()
   if (!body) return button.closest('[data-draft-box]').querySelector('textarea').focus()
-  const result = await prAction(button, { type: 'comment-add', number: pr.number, body }, 'Posting…')
-  if (!result) return
-  if (result.data?.comment) (pr.timeline ??= []).push(result.data.comment)
+  const stand = pendingComment(body)
+  ;(pr.timeline ??= []).push(stand)
   drafts.delete(key)
   document.activeElement?.blur()
+  renderTimeline()
+  const result = await runAction({ type: 'comment-add', number: pr.number, body }).catch(() => null)
+  const at = pr.timeline.indexOf(stand)
+  if (result?.ok) {
+    if (at >= 0 && result.data?.comment) pr.timeline.splice(at, 1, result.data.comment)
+  } else {
+    if (at >= 0) pr.timeline.splice(at, 1)
+    if (!drafts.get(key)) drafts.set(key, body)
+    $('#notice').textContent = `Comment not posted, it is back in its box: ${result?.message ?? 'the review server did not answer'}`
+  }
   renderTimeline()
 }
 
@@ -3649,29 +3871,54 @@ async function saveEdit(button) {
   const { comment, thread } = findComment(id)
   const body = (drafts.get(`edit:${id}`) ?? '').trim()
   if (!comment || !body) return
-  const result = await prAction(button, { type: 'comment-edit', kind, commentId: id, body }, 'Saving…')
-  if (!result) return
-  comment.body = body
-  comment.bodyHtml = result.data?.bodyHtml || comment.bodyHtml
+  const before = { body: comment.body, bodyHtml: comment.bodyHtml }
+  // GitHub renders the Markdown; plain text stands in until it answers
+  Object.assign(comment, { body, bodyHtml: plainHtml(body) })
   stopEditing(id, thread)
+  const result = await runAction({ type: 'comment-edit', kind, commentId: id, body }).catch(() => null)
+  if (result?.ok) {
+    if (result.data?.bodyHtml && comment.body === body) comment.bodyHtml = result.data.bodyHtml
+  } else {
+    if (comment.body === body) Object.assign(comment, before)
+    drafts.set(`edit:${id}`, body)
+    $('#notice').textContent = `Edit not saved, it is back in the editor: ${result?.message ?? 'the review server did not answer'}`
+    return startEditing(id)
+  }
+  thread ? refreshThread(thread) : renderTimeline()
 }
 
 async function deleteComment(button) {
   const { id, kind } = button.dataset
   if (!confirm('Delete this comment on GitHub? This cannot be undone.')) return
-  const result = await prAction(button, { type: 'comment-delete', kind, commentId: id }, 'Deleting…')
-  if (!result) return
-  const { thread } = findComment(id)
+  const { comment, thread } = findComment(id)
   const pr = selectedRow()?.pr
+  let restore = () => {}
   if (thread) {
-    thread.comments = thread.comments.filter(c => c.id !== id)
+    const at = thread.comments.indexOf(comment)
+    thread.comments.splice(at, 1)
     // GitHub drops a thread with its last comment
-    if (!thread.comments.length) threadList().splice(threadList().indexOf(thread), 1)
+    const list = threadList()
+    const threadAt = thread.comments.length ? -1 : list.indexOf(thread)
+    if (threadAt >= 0) list.splice(threadAt, 1)
     refreshThread(thread)
-  } else if (pr) {
-    pr.timeline = (pr.timeline ?? []).filter(c => c.id !== id)
+    restore = () => {
+      thread.comments.splice(at, 0, comment)
+      if (threadAt >= 0 && !list.includes(thread)) list.splice(threadAt, 0, thread)
+      if (list === threadList()) refreshThread(thread)
+    }
+  } else if (pr && comment) {
+    const at = pr.timeline.indexOf(comment)
+    pr.timeline.splice(at, 1)
     renderTimeline()
+    restore = () => {
+      pr.timeline.splice(at, 0, comment)
+      renderTimeline()
+    }
   }
+  const result = await runAction({ type: 'comment-delete', kind, commentId: id }).catch(() => null)
+  if (result?.ok) return
+  restore()
+  $('#notice').textContent = `Not deleted: ${result?.message ?? 'the review server did not answer'}`
 }
 
 /* title and description */
@@ -3688,15 +3935,22 @@ function closePrEditor() {
   renderHeader()
 }
 
-async function savePrEdit(button) {
+async function savePrEdit() {
   const pr = selectedRow()?.pr
   const title = (drafts.get(`title:${pr.number}`) ?? '').trim()
   const body = drafts.get(`body:${pr.number}`) ?? ''
-  const result = await prAction(button, { type: 'pr-edit', number: pr.number, title, body }, 'Saving…')
-  if (!result) return
+  const before = { title: pr.title, body: pr.body, bodyHtml: pr.bodyHtml }
   // GitHub renders the Markdown; plain text stands in until the refresh brings it
-  Object.assign(pr, { title, body, bodyHtml: body.trim() ? `<p>${esc(body).replaceAll('\n', '<br>')}</p>` : '' })
+  Object.assign(pr, { title, body, bodyHtml: plainHtml(body) })
   closePrEditor()
+  const result = await runAction({ type: 'pr-edit', number: pr.number, title, body }).catch(() => null)
+  if (result?.ok) return
+  if (pr.title === title && pr.body === body) Object.assign(pr, before)
+  drafts.set(`title:${pr.number}`, title)
+  drafts.set(`body:${pr.number}`, body)
+  if (selectedRow()?.pr === pr) editing = { id: `pr:${pr.number}` }
+  renderHeader()
+  $('#notice').textContent = `Title and description not saved, they are back in the editor: ${result?.message ?? 'the review server did not answer'}`
 }
 
 /* checks */
@@ -3740,6 +3994,15 @@ const MERGE_STATES = {
 const METHOD_NAMES = { MERGE: 'Merge commit', SQUASH: 'Squash and merge', REBASE: 'Rebase and merge' }
 const MERGE_BUSY = { merge: 'Merging…', auto: 'Turning on…', 'auto-off': 'Turning off…', queue: 'Queueing…', dequeue: 'Removing…', 'update-branch': 'Updating…', close: 'Closing…', reopen: 'Reopening…' }
 const MERGE_DONE = { merge: 'Merged ✓', auto: 'Auto-merge on ✓', 'auto-off': 'Auto-merge off', queue: 'Added to the merge queue ✓', dequeue: 'Removed from the queue', 'update-branch': 'Branch updated ✓', close: 'Closed', reopen: 'Reopened ✓' }
+
+const MERGE_SHOWN = {
+  close: () => ({ state: 'CLOSED' }),
+  reopen: () => ({ state: 'OPEN' }),
+  auto: () => ({ autoMerge: { method: mergeMethod, by: state.viewer } }),
+  'auto-off': () => ({ autoMerge: null }),
+  queue: () => ({ inMergeQueue: true }),
+  dequeue: () => ({ inMergeQueue: false }),
+}
 
 function mergeButton(pr) {
   if (pr.state === 'CLOSED') return pr.can?.reopen ? '<button class="btn" data-pr-act="merge" data-how="reopen">Reopen</button>' : ''
@@ -3802,17 +4065,52 @@ async function mergeAction(button) {
   if (how === 'merge' && !confirm(`${METHOD_NAMES[mergeMethod] ?? 'Merge'}: #${pr.number} ${pr.title}?`)) return
   if (how === 'close' && !confirm(`Close #${pr.number} without merging?`)) return
   const includeStack = !!$('#merge [data-merge-stack]')?.checked
-  const result = await prAction(button, { type: 'pr-merge', number: pr.number, how, method: mergeMethod, includeStack }, MERGE_BUSY[how])
+  const body = { type: 'pr-merge', number: pr.number, how, method: mergeMethod, includeStack }
+  // merging and updating the branch can fail for many reasons, so those wait for GitHub; the rest show at once
+  const shown = MERGE_SHOWN[how]?.()
+  if (shown) {
+    const before = { state: pr.state, autoMerge: pr.autoMerge, inMergeQueue: pr.inMergeQueue }
+    Object.assign(pr, shown)
+    $('#merge').hidden = true
+    renderHeader()
+    renderStack()
+    showTip(document.querySelector('[data-pr-act="merge-open"]') ?? $('#header h1'), MERGE_DONE[how])
+    const result = await runAction(body).catch(() => null)
+    if (result?.ok) return
+    if (Object.entries(shown).every(([k, v]) => pr[k] === v)) Object.assign(pr, before)
+    renderHeader()
+    renderStack()
+    $('#notice').textContent = `GitHub refused it: ${result?.message ?? 'the review server did not answer'}`
+    return
+  }
+  const result = await prAction(button, body, MERGE_BUSY[how])
   if (!result) return
   $('#merge').hidden = true
   showTip(document.querySelector('[data-pr-act="merge-open"]') ?? $('#header h1'), MERGE_DONE[how])
+}
+
+// the failed checks show as running at once; they go back to failed if GitHub refuses
+async function rerunChecks() {
+  const pr = selectedRow()?.pr
+  if (!pr) return
+  const before = pr.checks
+  pr.checks = (pr.checks ?? []).map(c => (c.state === 'fail' && c.runId ? { ...c, state: 'pending' } : c))
+  renderChecks()
+  const result = await runAction({ type: 'checks-rerun', number: pr.number }).catch(() => null)
+  if (result?.ok) return
+  pr.checks = before
+  if (selectedRow()?.pr === pr) renderChecks()
+  $('#notice').textContent = `Not re-run: ${result?.message ?? 'the review server did not answer'}`
 }
 
 function syncViewed(path, viewed) {
   const pr = selectedRow()?.pr
   if (!pr || !ownDiff()) return
   pr.viewed = viewed ? [...new Set([...(pr.viewed ?? []), path])] : (pr.viewed ?? []).filter(p => p !== path)
-  runAction({ type: 'file-viewed', number: pr.number, path, viewed }).catch(() => {})
+  // the mark stays here either way (it is stored locally too); say when GitHub didn't take it
+  runAction({ type: 'file-viewed', number: pr.number, path, viewed })
+    .catch(() => null)
+    .then(r => r?.ok || ($('#notice').textContent = `GitHub didn't save the viewed mark on ${path}: ${r?.message ?? 'the review server did not answer'}`))
 }
 
 document.addEventListener('click', event => {
@@ -3826,7 +4124,9 @@ document.addEventListener('click', event => {
   if (act === 'react') return toggleReaction(el)
   if (act === 'merge-open') {
     $('#merge').hidden = !$('#merge').hidden
-    return renderMergeBox()
+    renderMergeBox()
+    if (!$('#merge').hidden) $('#merge').querySelector('input:checked, button:not([disabled]), input')?.focus()
+    return
   }
   if (act === 'merge') return mergeAction(el)
   if (act === 'timeline-all') {
@@ -3845,10 +4145,7 @@ document.addEventListener('click', event => {
   }
   if (act === 'pr-edit-cancel') return closePrEditor()
   if (act === 'pr-edit-save') return savePrEdit(el)
-  if (act === 'rerun') {
-    const pr = selectedRow()?.pr
-    if (pr) prAction(el, { type: 'checks-rerun', number: pr.number }, 'Starting…').then(ok => ok && showTip(el, 'Re-running the failed jobs ✓'))
-  }
+  if (act === 'rerun') rerunChecks()
 })
 document.addEventListener('change', event => {
   if (event.target.name === 'merge-method') mergeMethod = event.target.value
@@ -3857,7 +4154,10 @@ document.addEventListener('input', event => {
   if (event.target.dataset?.draft) drafts.set(event.target.dataset.draft, event.target.value)
 })
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !$('#merge').hidden) $('#merge').hidden = true
+  if (event.key === 'Escape' && !$('#merge').hidden) {
+    $('#merge').hidden = true
+    document.querySelector('[data-pr-act="merge-open"]')?.focus()
+  }
 })
 
 // Claude's notes show on the diff without opening the panel

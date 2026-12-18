@@ -845,8 +845,26 @@ tr.hunk td.heading {
 }
 
 td.ln:hover .add-comment,
+td.ln:focus .add-comment,
 tr:hover > td.ln.target .add-comment {
   display: block;
+}
+
+/* the keyboard's line cursor (l, ↑↓) */
+td.ln:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* the row ↑↓ point at in the reviewer and label pickers */
+.person.active {
+  background: var(--selected);
+}
+
+/* sidebar items and the comment list take focus from the keyboard */
+[role='button']:not(button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 td.ln.commented {
@@ -1161,11 +1179,16 @@ td.ln.pending::after {
   color: var(--text);
 }
 
+td.ln.key-range,
 td.ln.in-range {
   background: color-mix(in srgb, var(--accent) 22%, transparent) !important;
   color: var(--text);
 }
 
+table.unified tr:has(> td.ln.key-range) > td.code,
+table.split tr:has(> td.ln.key-range:nth-child(1)) > td:nth-child(2),
+table.split tr:has(> td.ln.key-range:nth-child(3)) > td:nth-child(4),
+table:not(.split):not(.unified) tr:has(> td.ln.key-range) > td.code,
 table.unified tr:has(> td.ln.in-range) > td.code,
 table.split tr:has(> td.ln.in-range:nth-child(1)) > td:nth-child(2),
 table.split tr:has(> td.ln.in-range:nth-child(3)) > td:nth-child(4),
@@ -1685,6 +1708,37 @@ main {
   font-weight: 500;
   color: var(--label-ink, var(--text));
   background: var(--label, var(--canvas));
+}
+
+.label:has(.label-remove) {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 3px;
+}
+
+/* one click removes the label; it takes the label's own ink */
+.label-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  color: inherit;
+  background: none;
+  opacity: 0.6;
+  cursor: pointer;
+}
+
+.label-remove:hover,
+.label-remove:focus-visible {
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 18%, transparent);
 }
 
 #description,

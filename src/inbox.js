@@ -208,7 +208,7 @@ function blockHtml(block) {
   return `<div class="stack-block${closed ? ' closed' : ''}">
     <div class="stack-head">
       <button type="button" class="stack-toggle" data-toggle="${esc(key)}" aria-expanded="${!closed}" title="${closed ? 'Show' : 'Hide'} this stack's PRs"><span class="chevron-icon">›</span></button>
-      <a class="stack-link" href="${esc(reviewUrl(first.repo, first.number))}" title="Open the lowest of these PRs">
+      <a class="stack-link" href="${esc(reviewUrl(first.repo, first.number))}" data-key="${esc(key)}" title="Open the lowest of these PRs">
         <span class="avatars" title="${esc(authors.map(([name]) => name).join(', '))}">${authors.map(([, url]) => avatar(url)).join('')}</span>
         <span class="pr-main"><span class="pr-title"><span class="stack-icon">≡</span>${name}</span>
           <span class="pr-meta muted">${esc(who)} · ${esc(first.repo)} · ${block.length} of its ${first.stack.size} PRs${updated ? ` · <span class="updated">${updated} updated</span>` : ''}</span></span>
@@ -234,7 +234,7 @@ function prRow(item, prefix, showAuthor) {
   const meta = inStack
     ? `${showAuthor ? `${esc(item.author)} · ` : ''}#${item.number}`
     : `${esc(item.author)} · ${esc(item.repo)} #${item.number}`
-  return `<a class="pr-row${inStack ? ' in-stack' : ''}${isUnread(item) ? ' unread' : ''}${focusKey === keyOf(item) ? ' focused' : ''}" href="${esc(reviewUrl(item.repo, item.number))}" data-key="${esc(keyOf(item))}" data-updated="${esc(item.updatedAt)}">
+  return `<a class="pr-row${inStack ? ' in-stack' : ''}${isUnread(item) ? ' unread' : ''}" href="${esc(reviewUrl(item.repo, item.number))}" data-key="${esc(keyOf(item))}" data-updated="${esc(item.updatedAt)}">
     <span class="unread-dot" title="Updated since you last opened it"></span>
     ${inStack ? '' : avatar(item.avatar)}
     <span class="pr-main"><span class="pr-title" title="${esc(item.title)}">${esc(withoutPrefix(item.title, prefix ?? ''))}</span>
@@ -257,7 +257,7 @@ function timeCell(item) {
 }
 
 function activityRow(note) {
-  return `<a class="pr-row activity${focusKey === `n${note.id}` ? ' focused' : ''}" href="${esc(reviewUrl(note.repo, note.number))}" data-key="n${esc(note.id)}" data-note="${esc(note.id)}">
+  return `<a class="pr-row activity" href="${esc(reviewUrl(note.repo, note.number))}" data-key="n${esc(note.id)}" data-note="${esc(note.id)}">
     <span class="unread-dot"></span>
     <span class="badge reason">${esc(REASONS[note.reason] ?? note.reason)}</span>
     <span class="pr-main"><span class="pr-title">${esc(note.title)}</span><span class="pr-meta muted">${esc(note.repo)} #${note.number}</span></span>
@@ -291,7 +291,24 @@ function sectionsShown() {
   return sections.length ? [sections[0], activity, ...sections.slice(1)] : [activity]
 }
 
+// what had keyboard focus in the list, found again after a redraw
+const FOCUS_KEYS = ['data-key', 'data-toggle', 'data-sort-section', 'data-read', 'data-goto']
+function focusedKey() {
+  const el = document.activeElement
+  if (!el?.closest('#sections, #nav-list')) return null
+  const attr = FOCUS_KEYS.find(a => el.hasAttribute(a))
+  const section = el.closest('section')?.id
+  return attr && `${section ? `#${CSS.escape(section)} ` : '#nav-list '}[${attr}="${CSS.escape(el.getAttribute(attr))}"]`
+}
+
 function render() {
+  const refocus = focusedKey()
+  renderLists()
+  if (refocus) document.querySelector(refocus)?.focus({ preventScroll: true })
+  for (const el of visibleRows()) el.classList.toggle('focused', rowKey(el) === focusKey)
+}
+
+function renderLists() {
   $('#viewer').textContent = data.viewer?.login ? `@${data.viewer.login}` : ''
   $('#status').textContent = data.preparing ?? (data.refreshing ? 'Updating…' : data.at ? `Updated ${ago(data.at)} ago`.replace('now ago', 'just now') : 'Loading…')
   const problem = $('#problem')
@@ -315,7 +332,7 @@ function render() {
     .map(s => {
       const closed = s.lazy ? !opened.has(s.key) || (!s.unloaded && !s.shown) : collapsed.has(s.key) || !s.shown
       const capped = s.total > s.shown && !$('#filter').value && !repoFilter && s.key !== 'activity' ? `<div class="more muted">Showing the latest ${s.shown} of ${s.total}.</div>` : ''
-      return `<section class="box${closed ? ' closed' : ''}" id="${esc(s.key)}">
+      return `<section class="box${closed ? ' closed' : ''}${!s.shown && !s.unloaded ? ' empty' : ''}" id="${esc(s.key)}">
         <header data-toggle="${esc(s.key)}"><span class="chevron-icon">›</span><strong>${esc(s.title)}</strong><span class="muted">${s.counted ? s.shown : ''}</span>${s.error ? `<span class="error" title="${esc(s.error)}">⚠ ${esc(s.error)}</span>` : ''}${
           s.sort === undefined
             ? ''
@@ -410,17 +427,72 @@ async function openEditor() {
 
 /* events */
 
-const visibleRows = () => [...document.querySelectorAll('#sections .pr-row')]
+// what j/k step through: PRs, and collapsed stacks and sections (not empty ones), so they can be opened again with x
+const visibleRows = () => [...document.querySelectorAll('#sections .pr-row, #sections .stack-block.closed .stack-link, #sections section.closed:not(.empty) > header')]
+// with its section, since a PR can show in several sections
+const rowKey = el => `${el.closest('section')?.id}|${el.dataset.key ?? el.dataset.toggle}`
+
+function setFocus(next) {
+  if (!next) return
+  for (const r of visibleRows()) r.classList.toggle('focused', r === next)
+  focusKey = rowKey(next)
+  // links take real focus, so Tab, Enter and screen readers agree with the highlight
+  if (next.matches('a')) next.focus({ preventScroll: true })
+  // a folded section's header takes no focus: let go of the last link, so Enter and redraws follow the highlight
+  else if (document.activeElement?.closest('#sections')) document.activeElement.blur()
+  next.scrollIntoView({ block: 'nearest' })
+  warmSoon(next)
+}
 
 function moveFocus(step) {
   const rows = visibleRows()
   if (!rows.length) return
-  const at = rows.findIndex(r => r.dataset.key === focusKey)
-  const next = rows[Math.min(rows.length - 1, Math.max(0, at < 0 ? 0 : at + step))]
-  rows.forEach(r => r.classList.toggle('focused', r === next))
-  focusKey = next.dataset.key
-  next.scrollIntoView({ block: 'nearest' })
+  const at = rows.findIndex(r => rowKey(r) === focusKey)
+  setFocus(rows[Math.min(rows.length - 1, Math.max(0, at < 0 ? 0 : at + step))])
 }
+
+// x: folds or unfolds the stack or section of the highlighted row; the highlight stays on what you folded
+function toggleFocused() {
+  const el = visibleRows().find(r => rowKey(r) === focusKey)
+  if (!el) return
+  const toggle = el.matches('header') ? el : (el.closest('.stack-block')?.querySelector('.stack-toggle') ?? el.closest('section')?.querySelector(':scope > header'))
+  const key = toggle?.dataset.toggle
+  const section = el.closest('section')?.id
+  if (!key || !section) return
+  toggle.click()
+  // folded, the highlight goes to the stack or section itself; unfolded, to its first PR
+  const box = document.getElementById(section)?.querySelector(`[data-toggle="${CSS.escape(key)}"]`)?.closest('.stack-block, section')
+  setFocus(visibleRows().find(r => box?.contains(r)))
+}
+
+// a PR you rest on (j/k or the mouse) has its stack built on the server before you open it
+const warmed = new Set()
+let dwell
+function warmSoon(row) {
+  clearTimeout(dwell)
+  const url = row?.href ? new URL(row.href) : null
+  const repo = url?.pathname === '/review' && url.searchParams.get('repo')
+  const number = Number(url?.searchParams.get('pr'))
+  if (!repo || !number || warmed.has(`${repo}#${number}`)) return
+  dwell = setTimeout(() => {
+    warmed.add(`${repo}#${number}`)
+    post('/api/warm', { repo, number }).catch(() => {})
+  }, 300)
+}
+document.addEventListener('pointerover', event => {
+  const row = event.target.closest?.('#sections .pr-row, #sections .stack-link')
+  if (row) warmSoon(row)
+  else clearTimeout(dwell)
+})
+// Tab and clicks move the highlight too, so j/k go on from there
+document.addEventListener('focusin', event => {
+  const row = event.target.closest?.('#sections .pr-row, #sections .stack-link')
+  if (row && visibleRows().includes(row) && rowKey(row) !== focusKey) {
+    focusKey = rowKey(row)
+    for (const r of visibleRows()) r.classList.toggle('focused', r === row)
+    warmSoon(row)
+  }
+})
 
 function markRead(id) {
   post('/api/notification-read', { id }).catch(() => {})
@@ -529,8 +601,13 @@ $('#repo-filter').addEventListener('change', event => {
 })
 
 document.addEventListener('keydown', event => {
+  if (event.key === 'Enter' && event.metaKey && event.target.closest('#editor')) {
+    event.preventDefault()
+    return document.querySelector('#editor [data-act="save-sections"]')?.click()
+  }
   if (event.target.closest('input, textarea, select, dialog')) {
-    if (event.key === 'Escape' && event.target.id === 'filter') event.target.blur()
+    // Escape hands the keys back to the list (a dialog closes itself)
+    if (event.key === 'Escape' && !event.target.closest('dialog')) event.target.blur()
     // a pasted PR link or owner/repo#123 opens that PR, wherever it is
     const pr = event.target.id === 'filter' && event.key === 'Enter' && parsePr(event.target.value.trim())
     if (pr) location.href = reviewUrl(pr.repo, pr.number)
@@ -547,11 +624,28 @@ document.addEventListener('keydown', event => {
   // the sort of the section you are in, else of the first one
   if (event.key === 's') {
     event.preventDefault()
-    const row = visibleRows().find(r => r.dataset.key === focusKey)
+    const row = visibleRows().find(r => rowKey(r) === focusKey)
     ;(row?.closest('section') ?? document).querySelector('.section-sort')?.focus()
   }
   if (event.key === 'e') openEditor()
-  if (event.key === 'Enter' && focusKey) visibleRows().find(r => r.dataset.key === focusKey)?.click()
+  if (event.key === 'x') toggleFocused()
+  // m: marks the highlighted activity as read without opening it
+  if (event.key === 'm') {
+    const row = visibleRows().find(r => rowKey(r) === focusKey)
+    if (row?.dataset.note) {
+      moveFocus(1)
+      if (focusKey === rowKey(row)) moveFocus(-1)
+      markRead(row.dataset.note)
+      render()
+    }
+  }
+  // a focused link or button does its own thing on Enter
+  if (event.key === 'Enter' && focusKey && !event.target.closest('a, button')) {
+    const row = visibleRows().find(r => rowKey(r) === focusKey)
+    // a folded section opens like x, so the highlight moves into it
+    if (row?.matches('header')) toggleFocused()
+    else row?.click()
+  }
 })
 
 // relative times stay current without a server round trip

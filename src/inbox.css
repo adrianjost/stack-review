@@ -156,6 +156,12 @@ body.inbox-page {
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
+/* rows take real focus from j/k and Tab; the highlight shows it, so no extra ring */
+.pr-row:focus-visible,
+.stack-link:focus-visible {
+  outline: none;
+}
+
 .pr-row.activity {
   grid-template-columns: 8px auto minmax(0, 1fr) 36px 28px;
 }
@@ -385,9 +391,16 @@ body.inbox-page {
   color: var(--accent);
 }
 
-.stack-head:hover {
+.stack-head:hover,
+.stack-head:has(.stack-link.focused),
+.box > header.focused {
   text-decoration: none;
   background: var(--selected);
+}
+
+.stack-head:has(.stack-link.focused),
+.box > header.focused {
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .stack-head .pr-title {

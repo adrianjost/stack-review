@@ -239,20 +239,21 @@ async function loadSection(query) {
   }
 }
 
-// opening a PR from the inbox should find its stack, refs and blobs already local
+// opening a PR from the inbox should find its stack, refs and blobs already local, for every layer of its stack
+async function warm(repo, number) {
+  const r = stack(repo, number)
+  if (r.refreshing || Date.now() - r.at < 5 * 60_000) return
+  await refresh(r)
+  const ctx = contextOf(r)
+  for (const row of ctx?.rows.filter(x => x.pr) ?? []) await diffFor(ctx, new URLSearchParams({ branch: row.branch }))
+}
+
 let prefetching = false
 async function prefetch(items) {
   if (prefetching) return
   prefetching = true
   try {
-    for (const item of items.filter(i => i.state === 'OPEN').slice(0, 20)) {
-      const r = stack(item.repo, item.number)
-      if (r.refreshing || Date.now() - r.at < 5 * 60_000) continue
-      await refresh(r)
-      const ctx = contextOf(r)
-      const row = ctx?.rows.find(x => x.pr?.number === item.number)
-      if (row) await diffFor(ctx, new URLSearchParams({ branch: row.branch }))
-    }
+    for (const item of items.filter(i => i.state === 'OPEN').slice(0, 20)) await warm(item.repo, item.number)
   } catch (error) {
     console.error(`prefetch: ${error.message}`)
   } finally {
@@ -714,6 +715,13 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true })
     }
     if (url.pathname === '/api/config') return send(res, 200, { ...config, defaults: DEFAULT_SECTIONS })
+    if (url.pathname === '/api/warm' && req.method === 'POST') {
+      // a row the inbox has dwelt on: its stack is built before the click
+      const { repo, number } = await readBody(req, 1024)
+      if (!REPO.test(repo ?? '') || !Number.isInteger(number) || number < 1) return send(res, 400, { error: 'repo and number are required' })
+      warm(repo, number).catch(error => console.error(`warm: ${error.message}`))
+      return send(res, 200, { ok: true })
+    }
     if (url.pathname === '/api/section-open' && req.method === 'POST') {
       // the lazy sections a window has open, renewed as it polls
       const { queries } = await readBody(req, 16 * 1024)
