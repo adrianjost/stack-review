@@ -627,9 +627,17 @@ document.addEventListener('keydown', event => {
   if (event.target.closest('input, textarea, select, dialog')) {
     // Escape hands the keys back to the list (a dialog closes itself)
     if (event.key === 'Escape' && !event.target.closest('dialog')) event.target.blur()
-    // a pasted PR link or owner/repo#123 opens that PR, wherever it is
-    const pr = event.target.id === 'filter' && event.key === 'Enter' && parsePr(event.target.value.trim())
+    if (event.target.id !== 'filter') return
+    // a pasted PR link or owner/repo#123 opens that PR, wherever it is; other text opens the first PR it left
+    const pr = event.key === 'Enter' && parsePr(event.target.value.trim())
     if (pr) location.href = reviewUrl(pr.repo, pr.number)
+    else if (event.key === 'Enter' && event.target.value.trim()) visibleRows().find(r => r.matches('a'))?.click()
+    // ↓ goes on into the list, at its first row, where j, k and ↵ carry on
+    else if (event.key === 'ArrowDown' && !event.isComposing) {
+      event.preventDefault()
+      event.target.blur()
+      setFocus(visibleRows()[0])
+    }
     return
   }
   if (event.metaKey || event.ctrlKey || event.altKey) return

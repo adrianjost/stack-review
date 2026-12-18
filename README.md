@@ -91,7 +91,7 @@ Shortcuts only fire when you aren't typing in a field.
 | --- | --- |
 | <kbd>j</kbd> <kbd>k</kbd> | Move between PRs |
 | <kbd>↵</kbd> | Open it |
-| <kbd>f</kbd> or <kbd>/</kbd> | Filter, or open any PR by link |
+| <kbd>f</kbd> or <kbd>/</kbd> | Filter (<kbd>↵</kbd> opens the first match, <kbd>↓</kbd> goes to the list), or open any PR by link |
 | <kbd>s</kbd> | Change this section's sort |
 | <kbd>x</kbd> | Fold a stack or section |
 | <kbd>m</kbd> | Mark activity read |
