@@ -1833,6 +1833,8 @@ main {
   border-collapse: collapse;
   display: block;
   overflow: auto;
+  /* as GitHub: 'anywhere' lets a column shrink to one letter while images take the room; this only breaks words that can't fit */
+  overflow-wrap: break-word;
 }
 
 .markdown th,
